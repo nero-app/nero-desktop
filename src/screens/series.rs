@@ -160,7 +160,7 @@ impl Series {
             .loaded()
             .and_then(|series| series.poster_resource.as_ref())
             .and_then(|resource| self.images.handle(resource));
-        let media = cover(poster, 16.0, 72.0);
+        let media = cover(poster, 8.0, 72.0);
         media_layout(media, self.content()).into()
     }
 
