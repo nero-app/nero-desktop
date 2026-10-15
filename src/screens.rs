@@ -2,6 +2,7 @@ pub mod home;
 pub mod search;
 pub mod series;
 pub mod settings;
+pub mod tracker;
 
 use std::convert::Infallible;
 
@@ -33,6 +34,7 @@ impl SettingsTab {
 pub enum Route {
     Home,
     Search,
+    Tracker,
     Series {
         extension: LoadedExtension,
         series_id: String,
@@ -46,6 +48,7 @@ impl From<Link> for Route {
             Link::Home => Route::Home,
             Link::Extensions => Route::Settings(SettingsTab::Extensions),
             Link::Settings => Route::Settings(SettingsTab::App),
+            Link::Tracker => Route::Tracker,
         }
     }
 }

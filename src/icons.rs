@@ -1,6 +1,6 @@
 // Generated automatically by iced_lucide at build time.
 // Do not edit manually.
-// 57696cd1daab19d998e972c7864671f4747d584dbd80aced54b27cb88ebb0ff2
+// 97c25c5afa9e095cacfa59d75006cf36139ae9b16cd52ab3374baf2327169f0f
 use iced::widget::{text, Text};
 use iced::Font;
 
@@ -12,6 +12,7 @@ pub const FONT: &[u8] = include_bytes!("../fonts/lucide.ttf");
 pub const ALL_ICONS: &[(&str, &str)] = &[
     ("blocks", "\u{E4FA}"),
     ("bookmark", "\u{E060}"),
+    ("bookmark_check", "\u{E51F}"),
     ("image_off", "\u{E1C0}"),
     ("play", "\u{E13C}"),
     ("search", "\u{E151}"),
@@ -35,6 +36,14 @@ where
     Renderer: iced::advanced::text::Renderer<Font = Font>,
 {
     icon("\u{E060}")
+}
+
+pub fn bookmark_check<'a, Theme, Renderer>() -> Text<'a, Theme, Renderer>
+where
+    Theme: iced::widget::text::Catalog + 'a,
+    Renderer: iced::advanced::text::Renderer<Font = Font>,
+{
+    icon("\u{E51F}")
 }
 
 pub fn image_off<'a, Theme, Renderer>() -> Text<'a, Theme, Renderer>

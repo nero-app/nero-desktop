@@ -32,6 +32,19 @@ player_not_configured = "Choose a video player in settings first."
 [filters]
 empty = "No filters available"
 
+[tracker]
+retry = "Retry"
+no_extensions = "Load an extension that supports tracking."
+no_results = "No saved series found in this state."
+status = "Status"
+
+[tracker.statuses]
+watching = "Watching"
+completed = "Completed"
+on_hold = "On hold"
+dropped = "Dropped"
+plan_to_watch = "Plan to watch"
+
 [settings.app]
 title = "Application"
 subtitle = "Customize how the application behaves"

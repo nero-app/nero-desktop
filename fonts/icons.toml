@@ -3,6 +3,7 @@ module = "icons"
 [icons]
 blocks = "blocks"
 bookmark = "bookmark"
+bookmark_check = "bookmark-check"
 image_off = "image-off"
 play = "play"
 search = "search"

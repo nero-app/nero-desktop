@@ -1,4 +1,5 @@
 mod episodes;
+mod tracking;
 
 use iced::widget::{button, column, container, row, scrollable, space, text};
 use iced::{padding, Center, Element, Fill, Length, Task};
@@ -46,6 +47,7 @@ pub struct Series {
     tab: Tab,
     series: Fetch<SeriesData>,
     episodes: episodes::Episodes,
+    tracking: Option<tracking::Tracking>,
     showing_extension: bool,
 }
 
@@ -54,6 +56,7 @@ pub enum Message {
     SeriesLoaded(Result<SeriesData>),
     ImageLoaded,
     Episodes(episodes::Message),
+    Tracking(tracking::Message),
     PlayFirst,
     ExtensionClicked,
     CloseDialog,
@@ -74,6 +77,12 @@ impl Series {
             series_id.clone(),
         );
 
+        let (tracking, load_tracking) = if extension.extension.supports_tracker() {
+            let (tracking, task) = tracking::Tracking::new(extension.clone(), series_id.clone());
+            (Some(tracking), task.map(Message::Tracking))
+        } else {
+            (None, Task::none())
+        };
         let load_series = {
             let extension = extension.extension.clone();
 
@@ -94,12 +103,17 @@ impl Series {
             tab: Tab::Episodes,
             series: Fetch::Loading,
             episodes,
+            tracking,
             showing_extension: false,
         };
 
         (
             screen,
-            Task::batch([load_series, load_episodes.map(Message::Episodes)]),
+            Task::batch([
+                load_series,
+                load_episodes.map(Message::Episodes),
+                load_tracking,
+            ]),
         )
     }
 
@@ -116,6 +130,10 @@ impl Series {
                 Action::run(load_image)
             }
             Message::ImageLoaded => Action::None,
+            Message::Tracking(message) => match &mut self.tracking {
+                Some(tracking) => Action::run(tracking.update(message).map(Message::Tracking)),
+                None => Action::None,
+            },
             Message::Episodes(message) => self
                 .episodes
                 .update(message, player_path)
@@ -215,9 +233,13 @@ impl Series {
         .width(Fill)
         .style(styles::primary_button);
 
-        let save = button(icons::bookmark().size(20).color(PALETTE.text_control))
-            .padding(10)
-            .style(styles::outline_button);
+        let save = match &self.tracking {
+            Some(tracking) => tracking.view().map(Message::Tracking),
+            None => button(icons::bookmark().size(20).color(PALETTE.text_control))
+                .padding(10)
+                .style(styles::outline_button)
+                .into(),
+        };
 
         let share = button(icons::share().size(20).color(PALETTE.text_control))
             .padding(10)

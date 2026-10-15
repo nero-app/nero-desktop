@@ -1,0 +1,336 @@
+use iced::advanced::{layout, mouse, overlay, renderer, widget, Layout, Shell, Widget};
+use iced::task::Handle;
+use iced::widget::{button, container, pick_list, text, tooltip, Id, Text};
+use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Task, Theme, Vector};
+use nero_extensions::types::{Entry, WatchStatus};
+use nero_extensions::Tracker;
+use rust_i18n::t;
+
+use crate::components::styles;
+use crate::components::typography::{self, TextExt};
+use crate::error::{Error, Result};
+use crate::extensions::LoadedExtension;
+use crate::fetch::Fetch;
+use crate::icons;
+use crate::screens::tracker::{watch_status_label, WATCH_STATUSES};
+use crate::theme::PALETTE;
+
+pub struct Tracking {
+    extension: LoadedExtension,
+    series_id: String,
+    entry: Fetch<Option<Entry>>,
+    load_id: Id,
+    loading: Option<Handle>,
+    updating: Option<Id>,
+    error: Option<Error>,
+}
+
+#[derive(Clone)]
+pub enum Message {
+    Retry,
+    Loaded(Id, Result<Option<Entry>>),
+    StatusSelected(WatchStatus),
+    Updated(Id, Result<Option<Entry>>),
+}
+
+impl Tracking {
+    pub fn new(extension: LoadedExtension, series_id: String) -> (Self, Task<Message>) {
+        let mut tracking = Self {
+            extension,
+            series_id,
+            entry: Fetch::Loading,
+            load_id: Id::unique(),
+            loading: None,
+            updating: None,
+            error: None,
+        };
+        let task = tracking.load();
+
+        (tracking, task)
+    }
+
+    fn load(&mut self) -> Task<Message> {
+        self.load_id = Id::unique();
+        self.entry = Fetch::Loading;
+        let id = self.load_id.clone();
+        let extension = self.extension.extension.clone();
+        let series_id = self.series_id.clone();
+        let task = Task::perform(
+            async move {
+                extension
+                    .get_entry(&series_id)
+                    .await
+                    .map_err(|error| Error::extension("load tracked series", error))
+            },
+            move |result| Message::Loaded(id.clone(), result),
+        );
+        let (task, handle) = task.abortable();
+        self.loading = Some(handle.abort_on_drop());
+
+        task
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Retry => {
+                if matches!(self.entry, Fetch::Failed(_)) && self.updating.is_none() {
+                    return self.load();
+                }
+            }
+            Message::Loaded(id, result) => {
+                if self.load_id == id {
+                    self.entry = result.into();
+                    self.loading = None;
+                }
+            }
+            Message::StatusSelected(status) => {
+                let Some(entry) = self.entry.loaded() else {
+                    return Task::none();
+                };
+                if self.updating.is_some() {
+                    return Task::none();
+                }
+
+                let remove = entry.as_ref().is_some_and(|entry| entry.status == status);
+                let details = entry
+                    .as_ref()
+                    .map(|entry| entry.details.clone())
+                    .unwrap_or_default();
+                let id = Id::unique();
+                let extension = self.extension.extension.clone();
+                let series_id = self.series_id.clone();
+                self.updating = Some(id.clone());
+                self.error = None;
+
+                return Task::perform(
+                    async move {
+                        if remove {
+                            extension
+                                .remove_entry(&series_id)
+                                .await
+                                .map(|()| None)
+                                .map_err(|error| Error::extension("remove tracked series", error))
+                        } else {
+                            extension
+                                .save_entry(&series_id, status, details)
+                                .await
+                                .map(Some)
+                                .map_err(|error| Error::extension("save tracked series", error))
+                        }
+                    },
+                    move |result| Message::Updated(id.clone(), result),
+                );
+            }
+            Message::Updated(id, result) => {
+                if self.updating.as_ref() == Some(&id) {
+                    self.updating = None;
+                    match result {
+                        Ok(entry) => self.entry = Fetch::Loaded(entry),
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+            }
+        }
+
+        Task::none()
+    }
+
+    pub fn view(&self) -> Element<'_, Message> {
+        let saved = self.entry.loaded().and_then(Option::as_ref);
+        let control = if self.entry.loaded().is_some() && self.updating.is_none() {
+            Element::new(BookmarkPicker::new(saved.map(|entry| entry.status)))
+        } else {
+            button(bookmark_icon(saved.is_some()))
+                .on_press_maybe(matches!(self.entry, Fetch::Failed(_)).then_some(Message::Retry))
+                .padding(10)
+                .style(styles::outline_button)
+                .into()
+        };
+
+        let error = match &self.entry {
+            Fetch::Failed(error) => Some(error),
+            _ => self.error.as_ref(),
+        };
+
+        match error {
+            Some(error) => {
+                let message = if matches!(self.entry, Fetch::Failed(_)) {
+                    format!("{error}\n{}", t!("tracker.retry"))
+                } else {
+                    error.to_string()
+                };
+
+                tooltip(control, text(message).label(), tooltip::Position::Bottom).into()
+            }
+            None => control,
+        }
+    }
+}
+
+fn bookmark_icon(saved: bool) -> Text<'static> {
+    let icon = if saved {
+        icons::bookmark_check()
+    } else {
+        icons::bookmark()
+    };
+
+    icon.size(20).color(PALETTE.text_control)
+}
+
+// Keep the bookmark-sized trigger while letting the native pick list measure
+// its menu from the status labels. Iced otherwise gives both the same width.
+struct BookmarkPicker<'a> {
+    picker: Element<'a, Message>,
+    icon: Element<'a, Message>,
+}
+
+impl BookmarkPicker<'static> {
+    fn new(status: Option<WatchStatus>) -> Self {
+        Self {
+            picker: pick_list(status, WATCH_STATUSES, |status| {
+                watch_status_label(*status).to_string()
+            })
+            .on_select(Message::StatusSelected)
+            .text_size(typography::LABEL)
+            .padding(10)
+            .handle(pick_list::Handle::None)
+            .style(|theme, status| {
+                let status = match status {
+                    pick_list::Status::Hovered | pick_list::Status::Opened { .. } => {
+                        button::Status::Hovered
+                    }
+                    pick_list::Status::Disabled => button::Status::Disabled,
+                    pick_list::Status::Active => button::Status::Active,
+                };
+                let style = styles::outline_button(theme, status);
+
+                pick_list::Style {
+                    text_color: Color::TRANSPARENT,
+                    placeholder_color: Color::TRANSPARENT,
+                    handle_color: Color::TRANSPARENT,
+                    background: style.background.unwrap_or(Color::TRANSPARENT.into()),
+                    border: style.border,
+                }
+            })
+            .into(),
+            icon: container(bookmark_icon(status.is_some()))
+                .padding(10)
+                .into(),
+        }
+    }
+}
+
+impl Widget<Message, Theme, Renderer> for BookmarkPicker<'_> {
+    fn diff(&mut self, tree: &mut widget::Tree) {
+        tree.diff_children(&mut [self.picker.as_widget_mut(), self.icon.as_widget_mut()]);
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.icon.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut widget::Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let icon = self
+            .icon
+            .as_widget_mut()
+            .layout(&mut tree.children[1], renderer, limits);
+        let menu = self
+            .picker
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits);
+        let size = icon.size();
+        let menu = layout::Node::new(Size::new(menu.size().width.max(size.width), size.height));
+
+        layout::Node::with_children(size, vec![icon, menu])
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut widget::Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.picker.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &widget::Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.picker.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &widget::Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.picker.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+        self.icon.as_widget().draw(
+            &tree.children[1],
+            renderer,
+            theme,
+            style,
+            layout.children().next().unwrap(),
+            cursor,
+            viewport,
+        );
+    }
+
+    fn overlay<'a>(
+        &'a mut self,
+        tree: &'a mut widget::Tree,
+        layout: Layout<'a>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'a, Message, Theme, Renderer>> {
+        self.picker.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout.children().nth(1).unwrap(),
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}

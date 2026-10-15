@@ -15,6 +15,7 @@ pub enum Link {
     Home,
     Extensions,
     Settings,
+    Tracker,
 }
 
 #[derive(Clone)]
@@ -51,9 +52,14 @@ pub fn toolbar<'a>(active: Option<Link>, query: &'a str) -> Element<'a, Message>
         Message::Search,
     ))
     .width(Length::Fill.max(240.0));
-    let bookmark = button(icons::bookmark().size(22).color(PALETTE.text_link))
+    let bookmark = button(icons::bookmark().size(22))
+        .on_press(Message::Navigate(Link::Tracker))
         .padding(4)
-        .style(styles::link_button);
+        .style(if active == Some(Link::Tracker) {
+            styles::active_link_button
+        } else {
+            styles::link_button
+        });
     let actions = row![search, bookmark]
         .spacing(12)
         .align_y(Center)

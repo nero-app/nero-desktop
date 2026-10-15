@@ -18,13 +18,14 @@ use crate::interactions;
 use crate::media::Media;
 use crate::player::Playback;
 use crate::preferences::{MediaProxyPreferences, PreferenceAction, Preferences};
-use crate::screens::{home, search, series, settings, Action, Route, SettingsTab};
+use crate::screens::{home, search, series, settings, tracker, Action, Route, SettingsTab};
 use crate::server::Server;
 use crate::widgets::toolbar::{self, Link};
 
 enum Screen {
     Home,
     Search(search::Search),
+    Tracker(tracker::Tracker),
     Series(Box<series::Series>),
     Settings(settings::Settings),
 }
@@ -99,6 +100,7 @@ pub enum Message {
     Interaction(interactions::Message),
     Toolbar(toolbar::Message),
     Search(search::Message),
+    Tracker(tracker::Message),
     Series(series::Message),
     Settings(settings::Message),
 }
@@ -187,6 +189,9 @@ impl State {
             (Screen::Search(screen), Message::Search(message)) => {
                 screen.update(message).map(Message::Search)
             }
+            (Screen::Tracker(screen), Message::Tracker(message)) => {
+                screen.update(message).map(Message::Tracker)
+            }
             (Screen::Series(screen), Message::Series(message)) => screen
                 .update(message, self.preferences.player_path())
                 .map(Message::Series),
@@ -274,6 +279,11 @@ impl State {
                 );
                 (Screen::Search(screen), task.map(Message::Search))
             }
+            Route::Tracker => {
+                let (screen, task) =
+                    tracker::Tracker::new(boot.extensions.as_ref(), boot.images.clone());
+                (Screen::Tracker(screen), task.map(Message::Tracker))
+            }
             Route::Series {
                 extension,
                 series_id,
@@ -312,6 +322,7 @@ impl State {
             Status::Ready(_) => match &self.screen {
                 Screen::Home => home::view(Route::Search).map(Message::Navigate),
                 Screen::Search(screen) => screen.view().map(Message::Search),
+                Screen::Tracker(screen) => screen.view().map(Message::Tracker),
                 Screen::Series(screen) => screen.view().map(Message::Series),
                 Screen::Settings(screen) => screen
                     .view(
@@ -327,6 +338,7 @@ impl State {
             let active = match &self.screen {
                 Screen::Home => Some(Link::Home),
                 Screen::Search(_) | Screen::Series(_) => None,
+                Screen::Tracker(_) => Some(Link::Tracker),
                 Screen::Settings(screen) => Some(match screen.tab() {
                     SettingsTab::App => Link::Settings,
                     SettingsTab::Extensions => Link::Extensions,
