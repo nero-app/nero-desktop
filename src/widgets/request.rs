@@ -4,7 +4,7 @@ use iced::widget::{
     button, checkbox, column, container, radio, row, scrollable, space, text, text_input,
 };
 use iced::{Center, Element, Fill, Length};
-use nero_extensions::{SelectionRequest, Severity, TextRequest};
+use nero_extensions::portal::{SelectionRequest, Severity, TextRequest};
 use rust_i18n::t;
 
 use crate::components::dialog as modal;

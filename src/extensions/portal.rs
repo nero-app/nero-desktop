@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use nero_extensions::{
+use nero_extensions::portal::{
     CallbackTransport, Cancel, Delivery, ListenError, ProgressHandle, SelectionRequest, Severity,
     TextRequest,
 };
@@ -110,7 +110,7 @@ impl Drop for Progress {
 }
 
 #[async_trait::async_trait]
-impl nero_extensions::Interaction for Interaction {
+impl nero_extensions::portal::Interaction for Interaction {
     async fn request_text(&self, request: TextRequest) -> Option<String> {
         self.request(move |id, respond| interactions::request::Event::Text {
             id,
@@ -176,7 +176,7 @@ impl nero_extensions::Interaction for Interaction {
 pub struct Opener;
 
 #[async_trait::async_trait]
-impl nero_extensions::Opener for Opener {
+impl nero_extensions::portal::Opener for Opener {
     async fn open(&self, uri: &str) -> bool {
         let Ok(uri) = Url::parse(uri) else {
             return false;

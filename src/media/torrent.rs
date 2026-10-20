@@ -3,7 +3,7 @@ use std::sync::Arc;
 use anifile::{IndexedFile, SearchPage, Searcher};
 use anyhow::Result;
 use nero_extensions::types::Series;
-use nero_extensions::{Extension, WasmExtension};
+use nero_extensions::{Extractor, WasmExtension};
 use nero_media_proxy::torrent::{TorrentFile, TorrentFileSelector};
 use tokio::sync::RwLock;
 
@@ -21,12 +21,46 @@ impl Searcher for ExtensionSearcher {
     type Series = SeriesWrapper;
 
     async fn search(&self, query: &str, page: Option<u16>) -> Result<SearchPage<Self::Series>> {
-        let result = self.0.search(query, page, vec![]).await?;
+        let mut cursor = None;
+        for _ in 1..page.unwrap_or(1).max(1) {
+            let result = self.0.search(query, cursor.as_deref(), vec![]).await?;
+            let Some(next) = result.cursor else {
+                return Ok(SearchPage {
+                    items: Vec::new(),
+                    has_next_page: false,
+                });
+            };
+            cursor = Some(next);
+        }
+
+        let result = self.0.search(query, cursor.as_deref(), vec![]).await?;
 
         Ok(SearchPage {
             items: result.items.into_iter().map(SeriesWrapper).collect(),
-            has_next_page: result.has_next_page,
+            has_next_page: result.cursor.is_some(),
         })
+    }
+
+    async fn search_until_found(
+        &self,
+        query: &str,
+        series_id: &str,
+    ) -> Result<Option<Self::Series>> {
+        let mut cursor = None;
+        loop {
+            let result = self.0.search(query, cursor.as_deref(), vec![]).await?;
+            if let Some(series) = result
+                .items
+                .into_iter()
+                .find(|series| series.id == series_id)
+            {
+                return Ok(Some(SeriesWrapper(series)));
+            }
+            let Some(next) = result.cursor else {
+                return Ok(None);
+            };
+            cursor = Some(next);
+        }
     }
 }
 

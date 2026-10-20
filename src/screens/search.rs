@@ -2,7 +2,7 @@ use iced::task::Handle;
 use iced::widget::{button, checkbox, column, container, grid, scrollable, sensor, space, text};
 use iced::{padding, Element, Fill, Task};
 use nero_extensions::types::{FilterCategory, SearchFilter, SeriesPage};
-use nero_extensions::Extension;
+use nero_extensions::Extractor;
 use rust_i18n::t;
 use std::collections::HashSet;
 
@@ -72,7 +72,7 @@ impl ExtensionSearch {
         self.selected.retain(|selected| !selected.values.is_empty());
     }
 
-    fn load(&mut self, query: &str, page: u16) -> Task<Message> {
+    fn load(&mut self, query: &str, cursor: Option<String>) -> Task<Message> {
         let extension = self.extension.extension.clone();
         let id = self.extension.id.clone();
         let query = query.to_owned();
@@ -81,7 +81,7 @@ impl ExtensionSearch {
         let task = Task::perform(
             async move {
                 extension
-                    .search(&query, Some(page), filters)
+                    .search(&query, cursor.as_deref(), filters)
                     .await
                     .map_err(|error| Error::extension("search", error))
             },
@@ -122,6 +122,7 @@ pub struct Search {
 #[derive(Clone)]
 pub enum Message {
     LoadMore,
+    Retry(ExtensionId),
 
     ResultsLoaded(ExtensionId, Result<SeriesPage>),
     CategoriesLoaded(ExtensionId, Result<Vec<FilterCategory>>),
@@ -147,7 +148,7 @@ impl Search {
 
         let load = Task::batch(search.extensions.iter_mut().flat_map(|extension| {
             [
-                extension.load(&search.query, 1),
+                extension.load(&search.query, None),
                 extension.load_categories(),
             ]
         }));
@@ -162,11 +163,22 @@ impl Search {
 
                 Action::run(Task::batch(self.extensions.iter_mut().filter_map(
                     |extension| {
-                        let page = extension.results.start_loading_more()?;
+                        let cursor = extension.results.start_loading_more()?;
 
-                        Some(extension.load(&query, page))
+                        Some(extension.load(&query, Some(cursor)))
                     },
                 )))
+            }
+            Message::Retry(id) => {
+                let query = self.query.clone();
+                let Some(extension) = self.extension_mut(&id) else {
+                    return Action::None;
+                };
+                let Some(cursor) = extension.results.retry() else {
+                    return Action::None;
+                };
+
+                Action::run(extension.load(&query, cursor))
             }
             Message::ResultsLoaded(id, result) => {
                 let load_images = self.images.load_all(
@@ -220,7 +232,7 @@ impl Search {
         self.query = query;
         Task::batch(self.extensions.iter_mut().map(|extension| {
             extension.results.reset();
-            extension.load(&self.query, 1)
+            extension.load(&self.query, None)
         }))
     }
 
@@ -249,19 +261,6 @@ impl Search {
             .extensions
             .iter()
             .all(|extension| extension.results.items().next().is_none());
-
-        if empty {
-            let message = if anything_loading {
-                t!("common.loading")
-            } else {
-                match self.problem() {
-                    Some(error) => error.to_string().into(),
-                    None => t!("media.no_results"),
-                }
-            };
-
-            return container(text(message).body()).center(Fill).into();
-        }
 
         let cards = grid(self.extensions.iter().flat_map(|extension| {
             extension.results.items().map(move |series| {
@@ -311,19 +310,43 @@ impl Search {
                 .on_show(|_| Message::LoadMore)
         });
 
-        scrollable(column![cards, footer].spacing(8))
+        let errors = column(self.extensions.iter().filter_map(|extension| {
+            extension.results.error().map(|error| {
+                column![
+                    text(format!(
+                        "{}: {error}",
+                        extension::title(&extension.extension)
+                    ))
+                    .body(),
+                    button(text(t!("common.retry")).label())
+                        .on_press(Message::Retry(extension.extension.id.clone()))
+                        .padding(10)
+                        .style(styles::outline_button),
+                ]
+                .spacing(8)
+                .into()
+            })
+        }))
+        .spacing(8);
+
+        if empty {
+            let message = (!anything_loading
+                && !can_load_more
+                && self
+                    .extensions
+                    .iter()
+                    .all(|extension| extension.results.error().is_none()))
+            .then(|| text(t!("media.no_results")).body());
+
+            return container(column![message, footer, errors].spacing(8))
+                .center(Fill)
+                .into();
+        }
+
+        scrollable(column![cards, footer, errors].spacing(8))
             .width(Fill)
             .height(Fill)
             .into()
-    }
-
-    fn problem(&self) -> Option<&Error> {
-        self.extensions
-            .iter()
-            .find_map(|extension| match extension.results.data() {
-                Fetch::Failed(error) => Some(error),
-                _ => None,
-            })
     }
 
     fn sidebar(&self) -> Element<'_, Message> {

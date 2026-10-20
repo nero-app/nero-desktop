@@ -1,13 +1,14 @@
 use std::path::{Path, PathBuf};
 
 use iced::task::Handle;
-use iced::widget::{column, container, grid, sensor, space, text};
+use iced::widget::{button, column, container, grid, sensor, space, text};
 use iced::{Element, Fill, Task};
 use nero_extensions::types::{Episode, EpisodesPage, MediaResource, Video};
-use nero_extensions::Extension;
+use nero_extensions::Extractor;
 use rust_i18n::t;
 
 use crate::components::dialog::overlay;
+use crate::components::styles;
 use crate::components::typography::TextExt;
 use crate::error::{Error, Result};
 use crate::extensions::LoadedExtension;
@@ -44,6 +45,7 @@ pub enum Message {
     Loaded(Result<EpisodesPage>),
     ImagesLoaded,
     LoadMore,
+    Retry,
     Selected(Episode),
     VideosLoaded(Result<Vec<Video>>),
     VideoSelected(MediaResource),
@@ -68,7 +70,7 @@ impl Episodes {
             dialog: Dialog::None,
         };
 
-        let load = episodes.load(1);
+        let load = episodes.load(None);
 
         (episodes, load)
     }
@@ -88,10 +90,16 @@ impl Episodes {
             }
             Message::ImagesLoaded => Action::None,
             Message::LoadMore => {
-                let Some(page) = self.episodes.start_loading_more() else {
+                let Some(cursor) = self.episodes.start_loading_more() else {
                     return Action::None;
                 };
-                Action::run(self.load(page))
+                Action::run(self.load(Some(cursor)))
+            }
+            Message::Retry => {
+                let Some(cursor) = self.episodes.retry() else {
+                    return Action::None;
+                };
+                Action::run(self.load(cursor))
             }
             Message::Selected(episode) => self.open_videos(episode),
             Message::VideosLoaded(result) => {
@@ -172,7 +180,7 @@ impl Episodes {
     pub fn view(&self) -> Element<'_, Message> {
         let episodes = match self.episodes.data() {
             Fetch::Loading => return text(t!("common.loading")).body().into(),
-            Fetch::Failed(error) => return text(error.to_string()).body().into(),
+            Fetch::Failed(error) => return pagination_error(error),
             Fetch::Loaded(episodes) => episodes,
         };
 
@@ -215,17 +223,19 @@ impl Episodes {
                 .on_show(|_| Message::LoadMore)
         });
 
-        column![cards, footer].spacing(8).into()
+        let error = self.episodes.error().map(pagination_error);
+
+        column![cards, footer, error].spacing(8).into()
     }
 
-    fn load(&self, page: u16) -> Task<Message> {
+    fn load(&self, cursor: Option<String>) -> Task<Message> {
         let extension = self.extension.extension.clone();
         let series_id = self.series_id.clone();
 
         Task::perform(
             async move {
                 extension
-                    .get_series_episodes(&series_id, Some(page))
+                    .get_series_episodes(&series_id, cursor.as_deref())
                     .await
                     .map_err(|error| Error::extension("load episodes", error))
             },
@@ -271,4 +281,16 @@ impl Episodes {
             Message::PlayerStarted,
         )
     }
+}
+
+fn pagination_error(error: &Error) -> Element<'_, Message> {
+    column![
+        text(error.to_string()).body(),
+        button(text(t!("common.retry")).label())
+            .on_press(Message::Retry)
+            .padding(10)
+            .style(styles::outline_button),
+    ]
+    .spacing(8)
+    .into()
 }

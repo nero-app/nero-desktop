@@ -1,6 +1,6 @@
 use std::{path::PathBuf, sync::Arc};
 
-use nero_extensions::{Bucket, KeyResponse, Store, StoreError};
+use nero_extensions::keyvalue_ttl::{Bucket, Error as StoreError, KeyResponse, Store};
 use nero_file_store::{Error as FileStoreError, FileStore};
 use tokio::task::spawn_blocking;
 

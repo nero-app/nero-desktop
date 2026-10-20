@@ -2,7 +2,6 @@ use std::path::Path;
 
 use iced::widget::{button, column, row, space, text, Container};
 use iced::{Center, Element, Fill};
-use nero_extensions::Extension;
 use rust_i18n::t;
 
 use crate::components::dialog::dialog;

@@ -10,9 +10,8 @@ use crate::components::styles;
 use crate::components::typography::{self, TextExt};
 use crate::error::{Error, Result};
 use crate::extensions::{ExtensionId, LoadedExtension, Registry};
-use crate::fetch::Fetch;
 use crate::images::Images;
-use crate::pagination::LOAD_MORE_MARGIN;
+use crate::pagination::{Paginated, LOAD_MORE_MARGIN};
 use crate::screens::{Action, Route};
 use crate::theme::PALETTE;
 use crate::widgets::card::{series_card, SERIES_CARD_RATIO, SERIES_GRID_SPACING};
@@ -26,71 +25,9 @@ pub(super) const WATCH_STATUSES: [WatchStatus; 5] = [
     WatchStatus::PlanToWatch,
 ];
 
-#[derive(Default)]
-struct TrackedEntries {
-    data: Fetch<EntriesPage>,
-    loading_more: bool,
-    error: Option<Error>,
-}
-
-impl TrackedEntries {
-    fn is_loading(&self) -> bool {
-        self.loading_more || matches!(self.data, Fetch::Loading)
-    }
-
-    fn can_load_more(&self) -> bool {
-        !self.is_loading()
-            && self.error.is_none()
-            && self.data.loaded().is_some_and(|page| page.cursor.is_some())
-    }
-
-    fn start_loading_more(&mut self) -> Option<String> {
-        if !self.can_load_more() {
-            return None;
-        }
-
-        let cursor = self.data.loaded()?.cursor.clone()?;
-        self.loading_more = true;
-        Some(cursor)
-    }
-
-    fn error(&self) -> Option<&Error> {
-        match &self.data {
-            Fetch::Failed(error) => Some(error),
-            _ => self.error.as_ref(),
-        }
-    }
-
-    fn retry(&mut self) -> Option<Option<String>> {
-        self.error()?;
-        self.error = None;
-
-        if matches!(self.data, Fetch::Failed(_)) {
-            self.data = Fetch::Loading;
-            Some(None)
-        } else {
-            self.start_loading_more().map(Some)
-        }
-    }
-
-    fn loaded(&mut self, result: Result<EntriesPage>) {
-        let was_loading_more = self.loading_more;
-        self.loading_more = false;
-
-        match (&mut self.data, result) {
-            (Fetch::Loaded(current), Ok(next)) if was_loading_more => {
-                current.items.extend(next.items);
-                current.cursor = next.cursor;
-            }
-            (Fetch::Loaded(_), Err(error)) if was_loading_more => self.error = Some(error),
-            (_, result) => self.data = result.into(),
-        }
-    }
-}
-
 struct ExtensionTracker {
     extension: LoadedExtension,
-    entries: TrackedEntries,
+    entries: Paginated<EntriesPage>,
     task: Option<Handle>,
 }
 
@@ -98,7 +35,7 @@ impl ExtensionTracker {
     fn new(extension: LoadedExtension) -> Self {
         Self {
             extension,
-            entries: TrackedEntries::default(),
+            entries: Paginated::default(),
             task: None,
         }
     }
@@ -160,7 +97,7 @@ impl Tracker {
     fn load(&mut self) -> Task<Message> {
         self.load_id = Id::unique();
         Task::batch(self.extensions.iter_mut().map(|extension| {
-            extension.entries = TrackedEntries::default();
+            extension.entries.reset();
             extension.load(self.status, self.load_id.clone(), None)
         }))
     }
@@ -253,10 +190,7 @@ impl Tracker {
             .flat_map(|extension| {
                 extension
                     .entries
-                    .data
-                    .loaded()
-                    .into_iter()
-                    .flat_map(|page| page.items.iter())
+                    .items()
                     .map(move |entry| (&extension.extension, &entry.series))
             })
             .collect::<Vec<_>>();
@@ -268,12 +202,7 @@ impl Tracker {
             .extensions
             .iter()
             .any(|extension| extension.entries.can_load_more());
-        let item_count = self
-            .extensions
-            .iter()
-            .filter_map(|extension| extension.entries.data.loaded())
-            .map(|page| page.items.len())
-            .sum::<usize>();
+        let item_count = entries.len();
         let footer = (loading || can_load_more).then(|| {
             let content = if loading {
                 Element::from(
@@ -305,7 +234,7 @@ impl Tracker {
                         extension::title(&extension.extension)
                     ))
                     .body(),
-                    button(text(t!("tracker.retry")).label())
+                    button(text(t!("common.retry")).label())
                         .on_press(Message::Retry(
                             self.load_id.clone(),
                             extension.extension.id.clone(),

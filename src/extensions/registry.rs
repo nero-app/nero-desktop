@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-use nero_extensions::{WasmExtension, WasmHost};
+use nero_extensions::{ExtensionOptions, WasmExtension, WasmHost};
 use percent_encoding::percent_decode_str;
+use tokio::task::spawn_blocking;
 use url::Url;
 
 use crate::error::{Error, Result};
@@ -22,7 +23,7 @@ pub struct LoadedExtension {
 }
 
 pub struct Registry {
-    host: WasmHost,
+    host: Arc<WasmHost>,
     transport: Arc<interactions::Transport>,
     loaded: RwLock<BTreeMap<ExtensionId, LoadedExtension>>,
 }
@@ -30,15 +31,17 @@ pub struct Registry {
 impl Registry {
     pub fn new(transport: Arc<interactions::Transport>) -> Self {
         Self {
-            host: WasmHost::default(),
+            host: Arc::new(WasmHost::default()),
             transport,
             loaded: RwLock::default(),
         }
     }
 
     pub async fn inspect(file_path: impl AsRef<Path>) -> Result<Arc<ExtensionMetadata>> {
-        let metadata = WasmHost::inspect(file_path)
+        let file_path = file_path.as_ref().to_owned();
+        let metadata = spawn_blocking(move || WasmHost::inspect(file_path))
             .await
+            .map_err(|error| Error::task("inspect component", error))?
             .map_err(|error| Error::extension("inspect component", error))?;
 
         ExtensionId::try_from(&metadata)?;
@@ -47,11 +50,15 @@ impl Registry {
     }
 
     pub async fn add(&self, file_path: PathBuf, options: Options) -> Result<LoadedExtension> {
-        let file_path = std::fs::canonicalize(&file_path)
-            .map_err(|error| Error::storage("resolve extension path", error))?;
-        let metadata = WasmHost::inspect(&file_path)
-            .await
-            .map_err(|error| Error::extension("inspect component", error))?;
+        let (file_path, metadata) = spawn_blocking(move || -> Result<_> {
+            let file_path = std::fs::canonicalize(file_path)
+                .map_err(|error| Error::storage("resolve extension path", error))?;
+            let metadata = WasmHost::inspect(&file_path)
+                .map_err(|error| Error::extension("inspect component", error))?;
+            Ok((file_path, metadata))
+        })
+        .await
+        .map_err(|error| Error::task("inspect component", error))??;
         let id = ExtensionId::try_from(&metadata)?;
 
         if self.contains(&id) {
@@ -68,11 +75,15 @@ impl Registry {
         let interaction = Arc::new(portal::Interaction::new(id.clone(), self.transport.clone()));
         let opener = Arc::new(portal::Opener);
         let callbacks = Arc::new(portal::Callbacks::new(&id));
+        let host_options = ExtensionOptions::default()
+            .with_keyvalue(keyvalue)
+            .with_portal(interaction, opener, callbacks.clone());
 
-        let extension = self
-            .host
-            .load_extension_async(&file_path, keyvalue, interaction, opener, callbacks.clone())
+        let host = self.host.clone();
+        let component_path = file_path.clone();
+        let extension = spawn_blocking(move || host.load_extension(component_path, host_options))
             .await
+            .map_err(|error| Error::task("load component", error))?
             .map_err(|error| Error::extension("load component", error))?;
 
         let entry = LoadedExtension {

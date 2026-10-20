@@ -1,4 +1,4 @@
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::fetch::Fetch;
 
 pub const LOAD_MORE_MARGIN: f32 = 320.0;
@@ -7,7 +7,7 @@ pub trait Page {
     type Item;
 
     fn items(&self) -> &[Self::Item];
-    fn has_next_page(&self) -> bool;
+    fn cursor(&self) -> Option<&str>;
     fn extend(&mut self, next: Self);
 }
 
@@ -18,28 +18,28 @@ impl<T> Page for nero_extensions::types::Page<T> {
         &self.items
     }
 
-    fn has_next_page(&self) -> bool {
-        self.has_next_page
+    fn cursor(&self) -> Option<&str> {
+        self.cursor.as_deref()
     }
 
     fn extend(&mut self, next: Self) {
         self.items.extend(next.items);
-        self.has_next_page = next.has_next_page;
+        self.cursor = next.cursor;
     }
 }
 
 pub struct Paginated<T> {
-    page_index: u16,
     loading_more: bool,
     data: Fetch<T>,
+    error: Option<Error>,
 }
 
 impl<T> Default for Paginated<T> {
     fn default() -> Self {
         Self {
-            page_index: 0,
             loading_more: false,
             data: Fetch::default(),
+            error: None,
         }
     }
 }
@@ -50,7 +50,9 @@ impl<T: Page> Paginated<T> {
     }
 
     pub fn can_load_more(&self) -> bool {
-        !self.loading_more && self.data.loaded().is_some_and(Page::has_next_page)
+        !self.is_loading()
+            && self.error.is_none()
+            && self.data.loaded().and_then(Page::cursor).is_some()
     }
 
     pub fn is_loading(&self) -> bool {
@@ -61,26 +63,46 @@ impl<T: Page> Paginated<T> {
         self.loading_more
     }
 
-    pub fn start_loading_more(&mut self) -> Option<u16> {
+    pub fn start_loading_more(&mut self) -> Option<String> {
         if !self.can_load_more() {
             return None;
         }
 
+        let cursor = self.data.loaded()?.cursor()?.to_owned();
         self.loading_more = true;
 
-        Some(self.page_index.saturating_add(2))
+        Some(cursor)
+    }
+
+    pub fn error(&self) -> Option<&Error> {
+        match &self.data {
+            Fetch::Failed(error) => Some(error),
+            _ => self.error.as_ref(),
+        }
+    }
+
+    pub fn retry(&mut self) -> Option<Option<String>> {
+        self.error()?;
+        self.error = None;
+
+        if matches!(self.data, Fetch::Failed(_)) {
+            self.data = Fetch::Loading;
+            Some(None)
+        } else {
+            self.start_loading_more().map(Some)
+        }
     }
 
     pub fn loaded(&mut self, result: Result<T>) {
         let was_loading_more = self.loading_more;
         self.loading_more = false;
+        self.error = None;
 
         match (&mut self.data, result) {
             (Fetch::Loaded(current), Ok(next)) if was_loading_more => {
                 current.extend(next);
-                self.page_index = self.page_index.saturating_add(1);
             }
-            (Fetch::Loaded(_), Err(_)) if was_loading_more => {}
+            (Fetch::Loaded(_), Err(error)) if was_loading_more => self.error = Some(error),
             (_, result) => self.data = result.into(),
         }
     }
@@ -105,7 +127,7 @@ mod tests {
     #[derive(Debug, PartialEq, Eq)]
     struct TestPage {
         items: Vec<u8>,
-        has_next_page: bool,
+        cursor: Option<String>,
     }
 
     impl Page for TestPage {
@@ -115,28 +137,28 @@ mod tests {
             &self.items
         }
 
-        fn has_next_page(&self) -> bool {
-            self.has_next_page
+        fn cursor(&self) -> Option<&str> {
+            self.cursor.as_deref()
         }
 
         fn extend(&mut self, next: Self) {
             self.items.extend(next.items);
-            self.has_next_page = next.has_next_page;
+            self.cursor = next.cursor;
         }
     }
 
     #[test]
-    fn loading_more_advances_only_after_success() {
+    fn loading_more_uses_returned_cursor() {
         let mut pages = Paginated::default();
         pages.loaded(Ok(TestPage {
             items: vec![1],
-            has_next_page: true,
+            cursor: Some("next-page".into()),
         }));
 
-        assert_eq!(pages.start_loading_more(), Some(2));
+        assert_eq!(pages.start_loading_more().as_deref(), Some("next-page"));
         pages.loaded(Ok(TestPage {
             items: vec![2],
-            has_next_page: false,
+            cursor: None,
         }));
 
         assert_eq!(pages.items().copied().collect::<Vec<_>>(), vec![1, 2]);
@@ -144,17 +166,32 @@ mod tests {
     }
 
     #[test]
-    fn loading_more_failure_preserves_items_and_page() {
+    fn loading_more_failure_preserves_items_and_cursor() {
         let mut pages = Paginated::default();
         pages.loaded(Ok(TestPage {
             items: vec![1],
-            has_next_page: true,
+            cursor: Some("next-page".into()),
         }));
 
-        assert_eq!(pages.start_loading_more(), Some(2));
+        assert_eq!(pages.start_loading_more().as_deref(), Some("next-page"));
         pages.loaded(Err(Error::Server("unavailable".into())));
 
         assert_eq!(pages.items().copied().collect::<Vec<_>>(), vec![1]);
-        assert_eq!(pages.start_loading_more(), Some(2));
+        assert!(pages.error().is_some());
+        assert!(!pages.can_load_more());
+        assert_eq!(pages.start_loading_more(), None);
+        assert_eq!(pages.retry(), Some(Some("next-page".into())));
+        assert!(pages.is_loading_more());
+        assert!(pages.error().is_none());
+        assert_eq!(pages.retry(), None);
+
+        pages.loaded(Ok(TestPage {
+            items: vec![2],
+            cursor: None,
+        }));
+
+        assert_eq!(pages.items().copied().collect::<Vec<_>>(), vec![1, 2]);
+        assert!(pages.error().is_none());
+        assert!(!pages.can_load_more());
     }
 }

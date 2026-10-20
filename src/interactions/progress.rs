@@ -1,5 +1,5 @@
 use iced::Element;
-use nero_extensions::Cancel;
+use nero_extensions::portal::Cancel;
 
 use crate::extensions::ExtensionId;
 

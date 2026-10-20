@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use iced::task::Handle;
 use iced::{Color, Element, Task};
-use nero_extensions::Severity;
+use nero_extensions::portal::Severity;
 use tokio::sync::OwnedSemaphorePermit;
 
 use crate::extensions::ExtensionId;

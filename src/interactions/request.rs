@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, VecDeque};
 use iced::advanced::widget::{operate, operation::focusable};
 use iced::widget::{keyed_column, operation, space};
 use iced::{Element, Fill, Task};
-use nero_extensions::{SelectionRequest, TextRequest};
+use nero_extensions::portal::{SelectionRequest, TextRequest};
 use tokio::sync::oneshot;
 
 use crate::extensions::ExtensionId;

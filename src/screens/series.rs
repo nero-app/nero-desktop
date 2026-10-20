@@ -4,7 +4,7 @@ mod tracking;
 use iced::widget::{button, column, container, row, scrollable, space, text};
 use iced::{padding, Center, Element, Fill, Length, Task};
 use nero_extensions::types::Series as SeriesData;
-use nero_extensions::Extension;
+use nero_extensions::Extractor;
 use rust_i18n::t;
 use std::path::Path;
 
