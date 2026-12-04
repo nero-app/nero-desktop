@@ -7,7 +7,6 @@ use nero_extensions::types::{Episode, EpisodesPage, MediaResource, Series, Video
 use nero_extensions::Extractor;
 use rust_i18n::t;
 
-use crate::components::dialog::overlay;
 use crate::components::styles;
 use crate::components::typography::TextExt;
 use crate::error::{Error, Result};
@@ -21,13 +20,10 @@ use crate::theme::PALETTE;
 use crate::widgets::card::{episode_card, EPISODE_CARD_RATIO, EPISODE_GRID_SPACING};
 use crate::widgets::video_selector;
 
-enum Dialog {
-    None,
-    Videos {
-        episode: Episode,
-        videos: Fetch<Vec<Video>>,
-        loading: Option<Handle>,
-    },
+struct SelectedEpisode {
+    episode: Episode,
+    videos: Fetch<Vec<Video>>,
+    _loading: Option<Handle>,
 }
 
 pub struct Episodes {
@@ -37,7 +33,7 @@ pub struct Episodes {
     images: Images,
 
     episodes: Paginated<EpisodesPage>,
-    dialog: Dialog,
+    selected: Option<SelectedEpisode>,
 }
 
 #[derive(Debug, Clone)]
@@ -50,7 +46,7 @@ pub enum Message {
     VideosLoaded(Result<Vec<Video>>),
     VideoSelected(MediaResource),
     PlayerStarted(Result<()>),
-    CloseDialog,
+    Back,
 }
 
 impl Episodes {
@@ -67,7 +63,7 @@ impl Episodes {
             images,
 
             episodes: Paginated::default(),
-            dialog: Dialog::None,
+            selected: None,
         };
 
         let load = episodes.load(None);
@@ -103,25 +99,26 @@ impl Episodes {
             }
             Message::Selected(episode) => self.open_videos(episode),
             Message::VideosLoaded(result) => {
-                if let Dialog::Videos {
-                    videos, loading, ..
-                } = &mut self.dialog
-                {
-                    *loading = None;
-                    *videos = result.into();
+                if let Some(selected) = &mut self.selected {
+                    selected._loading = None;
+                    selected.videos = result.into();
                 }
 
                 Action::None
             }
             Message::VideoSelected(media) => {
-                let Dialog::Videos { episode, .. } = &self.dialog else {
+                let Some(selected) = &self.selected else {
                     return Action::None;
                 };
                 let Some(player_path) = player_path else {
                     return Action::None;
                 };
-                let play = self.play(media, u32::from(episode.number), player_path.to_path_buf());
-                self.dialog = Dialog::None;
+                let play = self.play(
+                    media,
+                    u32::from(selected.episode.number),
+                    player_path.to_path_buf(),
+                );
+                self.selected = None;
 
                 Action::run(play)
             }
@@ -130,8 +127,8 @@ impl Episodes {
                 tracing::error!(%error, "failed to start the video player");
                 Action::None
             }
-            Message::CloseDialog => {
-                self.dialog = Dialog::None;
+            Message::Back => {
+                self.selected = None;
                 Action::None
             }
         }
@@ -149,32 +146,24 @@ impl Episodes {
     fn open_videos(&mut self, episode: Episode) -> Action<Message> {
         let (load, handle) = self.load_videos(&episode.id);
 
-        self.dialog = Dialog::Videos {
+        self.selected = Some(SelectedEpisode {
             episode,
             videos: Fetch::Loading,
-            loading: Some(handle),
-        };
+            _loading: Some(handle),
+        });
 
         Action::run(load)
     }
 
-    pub fn overlay(&self, has_player: bool) -> Option<Element<'_, Message>> {
-        match &self.dialog {
-            Dialog::None => None,
-            Dialog::Videos {
-                episode, videos, ..
-            } => Some(overlay(
-                video_selector::dialog(
-                    episode,
-                    videos,
-                    has_player,
-                    &self.images,
-                    Message::VideoSelected,
-                    Message::CloseDialog,
-                ),
-                Message::CloseDialog,
-            )),
-        }
+    pub fn selected_view(&self, has_player: bool) -> Option<Element<'_, Message>> {
+        let selected = self.selected.as_ref()?;
+        Some(video_selector::view(
+            &selected.episode,
+            &selected.videos,
+            has_player,
+            Message::VideoSelected,
+            Message::Back,
+        ))
     }
 
     pub fn view(&self) -> Element<'_, Message> {

@@ -320,7 +320,9 @@ impl State {
                 Screen::Home => home::view(Route::Search).map(Message::Navigate),
                 Screen::Search(screen) => screen.view().map(Message::Search),
                 Screen::Tracker(screen) => screen.view().map(Message::Tracker),
-                Screen::Series(screen) => screen.view().map(Message::Series),
+                Screen::Series(screen) => screen
+                    .view(self.preferences.player_path().is_some())
+                    .map(Message::Series),
                 Screen::Settings(screen) => screen
                     .view(
                         self.preferences.language(),
@@ -351,7 +353,7 @@ impl State {
         };
         let overlay = match &self.screen {
             Screen::Series(screen) => screen
-                .overlay(self.preferences.player_path().is_some())
+                .overlay()
                 .map(|overlay| overlay.map(Message::Series)),
             Screen::Settings(screen) => screen
                 .overlay()

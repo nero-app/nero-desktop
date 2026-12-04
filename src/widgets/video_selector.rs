@@ -1,24 +1,22 @@
-use iced::padding;
-use iced::widget::{column, container, row, scrollable, text, Container};
-use iced::Fill;
+use iced::widget::{button, column, container, row, text};
+use iced::{Center, Element, Fill};
 use nero_extensions::types::{Episode, MediaResource, Video};
 use rust_i18n::t;
 
-use crate::components::dialog::dialog as modal;
-use crate::components::image::cover;
+use crate::components::styles;
 use crate::components::typography::TextExt;
 use crate::fetch::Fetch;
-use crate::images::Images;
+use crate::icons;
+use crate::theme::PALETTE;
 use crate::widgets::card::video_card;
 
-pub fn dialog<'a, Message>(
+pub fn view<'a, Message>(
     episode: &'a Episode,
     videos: &'a Fetch<Vec<Video>>,
     has_player: bool,
-    images: &'a Images,
     on_select: impl Fn(MediaResource) -> Message + Clone + 'a,
-    on_close: Message,
-) -> Container<'a, Message>
+    on_back: Message,
+) -> Element<'a, Message>
 where
     Message: Clone + 'static,
 {
@@ -28,44 +26,48 @@ where
         None => number.into_owned(),
     };
 
-    let preview = column![
-        container(cover(
-            episode
-                .thumbnail_resource
-                .as_ref()
-                .and_then(|resource| images.handle(resource)),
-            4.0,
-            48.0,
-        ))
-        .height(150.0),
-        text(episode.description.as_deref().unwrap_or_default()).body(),
-    ]
-    .spacing(8)
-    .padding([0, 16]);
+    let back = button(icons::x().size(18).color(PALETTE.text_control))
+        .padding(8)
+        .style(styles::outline_button)
+        .on_press(on_back);
+
+    let header = row![back, text(title).title()]
+        .spacing(12)
+        .align_y(Center);
+
+    let description = episode
+        .description
+        .as_deref()
+        .filter(|description| !description.is_empty())
+        .map(|description| text(description).body().color(PALETTE.text_muted).width(Fill));
 
     let sources = if has_player {
         match videos {
-            Fetch::Loading => iced::Element::from(text(t!("common.loading")).body()),
-            Fetch::Failed(error) => iced::Element::from(text(error.to_string()).body()),
-            Fetch::Loaded(videos) => iced::Element::from(
-                scrollable(
-                    column(videos.iter().map(move |video| {
-                        video_card(video, on_select.clone()(video.media_resource.clone()))
-                    }))
-                    .spacing(6)
-                    .padding([0, 16]),
-                )
-                .width(Fill)
-                .height(Fill),
+            Fetch::Loading => Element::from(text(t!("common.loading")).body()),
+            Fetch::Failed(error) => Element::from(
+                text(error.to_string())
+                    .body()
+                    .width(Fill)
+                    .wrapping(text::Wrapping::WordOrGlyph),
+            ),
+            Fetch::Loaded(videos) => Element::from(
+                column(videos.iter().map(move |video| {
+                    video_card(video, on_select.clone()(video.media_resource.clone()))
+                }))
+                .spacing(8)
+                .width(Fill),
             ),
         }
     } else {
-        iced::Element::from(container(text(t!("media.player_not_configured")).body()).center(Fill))
+        Element::from(
+            container(text(t!("media.player_not_configured")).body())
+                .width(Fill)
+                .padding([16, 0]),
+        )
     };
 
-    modal(
-        title,
-        row![scrollable(preview).width(Fill).height(Fill), sources].padding(padding::vertical(16)),
-        on_close,
-    )
+    column![header, description, sources]
+        .spacing(16)
+        .width(Fill)
+        .into()
 }

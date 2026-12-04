@@ -1,7 +1,9 @@
 mod episodes;
 mod tracking;
 
-use iced::widget::{button, column, container, row, scrollable, space, text};
+use iced::widget::operation;
+use iced::widget::scrollable::{AbsoluteOffset, Viewport};
+use iced::widget::{button, column, container, row, scrollable, space, text, Id};
 use iced::{padding, Center, Element, Fill, Length, Task};
 use nero_extensions::types::Series as SeriesData;
 use nero_extensions::Extractor;
@@ -49,6 +51,7 @@ pub struct Series {
     episodes: episodes::Episodes,
     tracking: Option<tracking::Tracking>,
     showing_extension: bool,
+    scroll_offset: AbsoluteOffset,
 }
 
 #[derive(Clone)]
@@ -61,6 +64,7 @@ pub enum Message {
     ExtensionClicked,
     CloseDialog,
     TabSelected(Tab),
+    Scrolled(Viewport),
 }
 
 impl Series {
@@ -106,11 +110,16 @@ impl Series {
             episodes,
             tracking,
             showing_extension: false,
+            scroll_offset: AbsoluteOffset::default(),
         };
 
         (
             screen,
             Task::batch([
+                operation::scroll_to(
+                    Id::new("series-content"),
+                    AbsoluteOffset { x: 0.0, y: 0.0 },
+                ),
                 load_series,
                 load_episodes.map(Message::Episodes),
                 load_tracking,
@@ -135,17 +144,54 @@ impl Series {
                 Some(tracking) => Action::run(tracking.update(message).map(Message::Tracking)),
                 None => Action::None,
             },
-            Message::Episodes(message) => self
-                .episodes
-                .update(message, player_path)
-                .map(Message::Episodes),
-            Message::PlayFirst => self.episodes.play_first().map(Message::Episodes),
+            Message::Episodes(message) => {
+                let scroll_task = match &message {
+                    episodes::Message::Selected(_) => Some(operation::scroll_to(
+                        Id::new("series-content"),
+                        AbsoluteOffset { x: 0.0, y: 0.0 },
+                    )),
+                    episodes::Message::Back | episodes::Message::VideoSelected(_) => {
+                        Some(operation::scroll_to(
+                            Id::new("series-content"),
+                            self.scroll_offset,
+                        ))
+                    }
+                    _ => None,
+                };
+                let action = self
+                    .episodes
+                    .update(message, player_path)
+                    .map(Message::Episodes);
+                match (action, scroll_task) {
+                    (Action::None, Some(task)) => Action::run(task),
+                    (Action::Run(existing), Some(task)) => Action::run(Task::batch([existing, task])),
+                    (action, _) => action,
+                }
+            }
+            Message::PlayFirst => {
+                let action = self.episodes.play_first().map(Message::Episodes);
+                let scroll_task = operation::scroll_to(
+                    Id::new("series-content"),
+                    AbsoluteOffset { x: 0.0, y: 0.0 },
+                );
+                match action {
+                    Action::None => Action::run(scroll_task),
+                    Action::Run(existing) => Action::run(Task::batch([existing, scroll_task])),
+                    other => other,
+                }
+            }
             Message::ExtensionClicked => {
                 self.showing_extension = true;
                 Action::None
             }
             Message::CloseDialog => {
                 self.showing_extension = false;
+                Action::None
+            }
+            Message::Scrolled(viewport) => {
+                if self.episodes.selected_view(true).is_none() {
+                    self.scroll_offset = viewport.absolute_offset();
+                }
                 Action::None
             }
             Message::TabSelected(tab) => {
@@ -155,17 +201,17 @@ impl Series {
         }
     }
 
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self, has_player: bool) -> Element<'_, Message> {
         let poster = self
             .series
             .loaded()
             .and_then(|series| series.poster_resource.as_ref())
             .and_then(|resource| self.images.handle(resource));
         let media = cover(poster, 8.0, 72.0);
-        media_layout(media, self.content()).into()
+        media_layout(media, self.content(has_player)).into()
     }
 
-    pub fn overlay(&self, has_player: bool) -> Option<Element<'_, Message>> {
+    pub fn overlay(&self) -> Option<Element<'_, Message>> {
         if self.showing_extension {
             return Some(overlay(
                 extension::info_dialog(&self.extension, Message::CloseDialog),
@@ -173,30 +219,39 @@ impl Series {
             ));
         }
 
-        self.episodes
-            .overlay(has_player)
-            .map(|overlay| overlay.map(Message::Episodes))
+        None
     }
 
-    fn content(&self) -> Element<'_, Message> {
-        let body = match &self.series {
-            Fetch::Loading => Element::from(text(t!("common.loading")).body()),
-            Fetch::Failed(error) => Element::from(text(error.to_string()).body()),
-            Fetch::Loaded(series) => Element::from(
-                column![
-                    self.header(series),
-                    tabs(Tab::ALL, self.tab, Tab::label, Message::TabSelected),
-                    match self.tab {
-                        Tab::Episodes => self.episodes.view().map(Message::Episodes),
-                        Tab::Related => space().into(),
-                    },
-                ]
-                .spacing(16)
-                .padding(padding::right(32).bottom(32).left(32)),
-            ),
+    fn content(&self, has_player: bool) -> Element<'_, Message> {
+        let body = if let Some(selected) = self.episodes.selected_view(has_player) {
+            container(selected.map(Message::Episodes))
+                .padding(padding::right(32).bottom(32).left(32))
+                .into()
+        } else {
+            match &self.series {
+                Fetch::Loading => Element::from(text(t!("common.loading")).body()),
+                Fetch::Failed(error) => Element::from(text(error.to_string()).body()),
+                Fetch::Loaded(series) => Element::from(
+                    column![
+                        self.header(series),
+                        tabs(Tab::ALL, self.tab, Tab::label, Message::TabSelected),
+                        match self.tab {
+                            Tab::Episodes => self.episodes.view().map(Message::Episodes),
+                            Tab::Related => space().into(),
+                        },
+                    ]
+                    .spacing(16)
+                    .padding(padding::right(32).bottom(32).left(32)),
+                ),
+            }
         };
 
-        scrollable(body).width(Fill).height(Fill).into()
+        scrollable(body)
+            .id(Id::new("series-content"))
+            .on_scroll(Message::Scrolled)
+            .width(Fill)
+            .height(Fill)
+            .into()
     }
 
     fn header<'a>(&'a self, series: &'a SeriesData) -> Element<'a, Message> {
