@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use iced::task::Handle;
 use iced::widget::{button, column, container, grid, sensor, space, text};
 use iced::{Element, Fill, Task};
-use nero_extensions::types::{Episode, EpisodesPage, MediaResource, Video};
+use nero_extensions::types::{Episode, EpisodesPage, MediaResource, Series, Video};
 use nero_extensions::Extractor;
 use rust_i18n::t;
 
@@ -32,7 +32,7 @@ enum Dialog {
 
 pub struct Episodes {
     extension: LoadedExtension,
-    series_id: String,
+    series: Series,
     playback: Playback,
     images: Images,
 
@@ -58,11 +58,11 @@ impl Episodes {
         playback: Playback,
         images: Images,
         extension: LoadedExtension,
-        series_id: String,
+        series: Series,
     ) -> (Self, Task<Message>) {
         let episodes = Self {
             extension,
-            series_id,
+            series,
             playback,
             images,
 
@@ -230,7 +230,7 @@ impl Episodes {
 
     fn load(&self, cursor: Option<String>) -> Task<Message> {
         let extension = self.extension.extension.clone();
-        let series_id = self.series_id.clone();
+        let series_id = self.series.id.clone();
 
         Task::perform(
             async move {
@@ -245,7 +245,7 @@ impl Episodes {
 
     fn load_videos(&self, episode_id: &str) -> (Task<Message>, Handle) {
         let extension = self.extension.extension.clone();
-        let series_id = self.series_id.clone();
+        let series_id = self.series.id.clone();
         let episode_id = episode_id.to_owned();
 
         let task = Task::perform(
@@ -270,12 +270,12 @@ impl Episodes {
     ) -> Task<Message> {
         let playback = self.playback.clone();
         let extension = self.extension.extension.clone();
-        let series_id = self.series_id.clone();
+        let series = self.series.clone();
 
         Task::perform(
             async move {
                 playback
-                    .play(player_path, media, extension, series_id, episode_number)
+                    .play(player_path, media, extension, series, episode_number)
                     .await
             },
             Message::PlayerStarted,

@@ -4,7 +4,7 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
 use mime::Mime;
-use nero_extensions::types::MediaResource;
+use nero_extensions::types::{MediaResource, Series};
 use nero_extensions::WasmExtension;
 use nero_media_proxy::resources::Resource;
 use nero_media_proxy::torrent::TorrentSource;
@@ -37,7 +37,7 @@ impl Playback {
         player_path: PathBuf,
         media: MediaResource,
         extension: Arc<WasmExtension>,
-        series_id: String,
+        series: Series,
         episode_number: u32,
     ) -> Result<()> {
         let resource = match media {
@@ -55,7 +55,7 @@ impl Playback {
 
         let resolver = matches!(&resource, Resource::Torrent(_)).then(|| TorrentResolver {
             searcher: ExtensionSearcher(extension),
-            series_id,
+            series,
             episode_number,
         });
 

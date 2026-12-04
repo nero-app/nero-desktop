@@ -131,7 +131,7 @@ pub enum Message {
     ToggleFilter(ExtensionId, String, String),
     ToggleCategory(ExtensionId, String),
 
-    Open(LoadedExtension, String),
+    Open(LoadedExtension, nero_extensions::types::Series),
 }
 
 impl Search {
@@ -221,9 +221,9 @@ impl Search {
 
                 Action::None
             }
-            Message::Open(extension, series_id) => Action::Navigate(Route::Series {
+            Message::Open(extension, series) => Action::Navigate(Route::Series {
                 extension,
-                series_id,
+                series: Box::new(series),
             }),
         }
     }
@@ -270,7 +270,7 @@ impl Search {
                         .poster_resource
                         .as_ref()
                         .and_then(|resource| self.images.handle(resource)),
-                    Message::Open(extension.extension.clone(), series.id.clone()),
+                    Message::Open(extension.extension.clone(), series.clone()),
                 )
             })
         }))

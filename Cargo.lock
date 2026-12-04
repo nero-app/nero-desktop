@@ -131,11 +131,10 @@ dependencies = [
 [[package]]
 name = "anifile"
 version = "0.1.0"
-source = "git+https://github.com/dacchidocchi/anifile.git?rev=9d4742d#9d4742d4bbef36fd20e8dbba526863c1186146a0"
+source = "git+https://github.com/dacchidocchi/anifile.git?rev=7bd7f06#7bd7f0621d471c2a7371416303e35f10c53cd82b"
 dependencies = [
  "anitomy",
- "anyhow",
- "futures",
+ "strsim",
 ]
 
 [[package]]
@@ -3974,7 +3973,7 @@ dependencies = [
 [[package]]
 name = "nero-extensions"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=6e586e5#6e586e54e0f6215aa1234f0f1e01b0473fe5f28f"
+source = "git+https://github.com/nero-app/libnero.git?rev=d201f64#d201f6473525969d540abd1bf55357e7cb8e7dc1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4004,17 +4003,18 @@ dependencies = [
 [[package]]
 name = "nero-keyvalue-ttl"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=6e586e5#6e586e54e0f6215aa1234f0f1e01b0473fe5f28f"
+source = "git+https://github.com/nero-app/libnero.git?rev=d201f64#d201f6473525969d540abd1bf55357e7cb8e7dc1"
 dependencies = [
  "anyhow",
  "async-trait",
+ "tracing",
  "wasmtime",
 ]
 
 [[package]]
 name = "nero-media-proxy"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=6e586e5#6e586e54e0f6215aa1234f0f1e01b0473fe5f28f"
+source = "git+https://github.com/nero-app/libnero.git?rev=d201f64#d201f6473525969d540abd1bf55357e7cb8e7dc1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4034,11 +4034,12 @@ dependencies = [
 [[package]]
 name = "nero-portal"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=6e586e5#6e586e54e0f6215aa1234f0f1e01b0473fe5f28f"
+source = "git+https://github.com/nero-app/libnero.git?rev=d201f64#d201f6473525969d540abd1bf55357e7cb8e7dc1"
 dependencies = [
  "anyhow",
  "async-trait",
  "tokio",
+ "tracing",
  "wasmtime",
  "wasmtime-wasi",
 ]
@@ -4046,7 +4047,7 @@ dependencies = [
 [[package]]
 name = "nero-wasi-logging"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=6e586e5#6e586e54e0f6215aa1234f0f1e01b0473fe5f28f"
+source = "git+https://github.com/nero-app/libnero.git?rev=d201f64#d201f6473525969d540abd1bf55357e7cb8e7dc1"
 dependencies = [
  "anyhow",
  "tracing",

@@ -68,13 +68,14 @@ impl Series {
         playback: Playback,
         images: Images,
         extension: LoadedExtension,
-        series_id: String,
+        series: nero_extensions::types::Series,
     ) -> (Self, Task<Message>) {
+        let series_id = series.id.clone();
         let (episodes, load_episodes) = episodes::Episodes::new(
             playback,
             images.clone(),
             extension.clone(),
-            series_id.clone(),
+            series,
         );
 
         let (tracking, load_tracking) = if extension.extension.supports_tracker() {

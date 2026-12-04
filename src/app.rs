@@ -284,15 +284,12 @@ impl State {
                     tracker::Tracker::new(boot.extensions.as_ref(), boot.images.clone());
                 (Screen::Tracker(screen), task.map(Message::Tracker))
             }
-            Route::Series {
-                extension,
-                series_id,
-            } => {
+            Route::Series { extension, series } => {
                 let (screen, task) = series::Series::new(
                     boot.playback.clone(),
                     boot.images.clone(),
                     extension,
-                    series_id,
+                    *series,
                 );
 
                 (Screen::Series(Box::new(screen)), task.map(Message::Series))

@@ -1,6 +1,7 @@
+use std::path::Path;
 use std::sync::Arc;
 
-use anifile::{IndexedFile, SearchPage, Searcher};
+use anifile::{IndexedFile, ResolveOptions, SearchPage, Searcher};
 use anyhow::Result;
 use nero_extensions::types::Series;
 use nero_extensions::{Extractor, WasmExtension};
@@ -13,12 +14,17 @@ impl anifile::Series for SeriesWrapper {
     fn id(&self) -> &str {
         &self.0.id
     }
+
+    fn title(&self) -> &str {
+        &self.0.title
+    }
 }
 
 pub struct ExtensionSearcher(pub Arc<WasmExtension>);
 
 impl Searcher for ExtensionSearcher {
     type Series = SeriesWrapper;
+    type Error = anyhow::Error;
 
     async fn search(&self, query: &str, page: Option<u16>) -> Result<SearchPage<Self::Series>> {
         let mut cursor = None;
@@ -40,28 +46,6 @@ impl Searcher for ExtensionSearcher {
             has_next_page: result.cursor.is_some(),
         })
     }
-
-    async fn search_until_found(
-        &self,
-        query: &str,
-        series_id: &str,
-    ) -> Result<Option<Self::Series>> {
-        let mut cursor = None;
-        loop {
-            let result = self.0.search(query, cursor.as_deref(), vec![]).await?;
-            if let Some(series) = result
-                .items
-                .into_iter()
-                .find(|series| series.id == series_id)
-            {
-                return Ok(Some(SeriesWrapper(series)));
-            }
-            let Some(next) = result.cursor else {
-                return Ok(None);
-            };
-            cursor = Some(next);
-        }
-    }
 }
 
 struct TorrentFileWrapper<'a>(&'a TorrentFile);
@@ -74,12 +58,26 @@ impl IndexedFile for TorrentFileWrapper<'_> {
     fn file_name(&self) -> Option<&str> {
         self.0.path.file_name()?.to_str()
     }
+
+    fn path(&self) -> Option<&Path> {
+        Some(&self.0.path)
+    }
 }
 
 pub struct TorrentResolver {
     pub searcher: ExtensionSearcher,
-    pub series_id: String,
+    pub series: Series,
     pub episode_number: u32,
+}
+
+impl anifile::Series for TorrentResolver {
+    fn id(&self) -> &str {
+        &self.series.id
+    }
+
+    fn title(&self) -> &str {
+        &self.series.title
+    }
 }
 
 #[async_trait::async_trait]
@@ -90,9 +88,14 @@ impl TorrentFileSelector for TorrentResolver {
         }
 
         let files = files.iter().map(TorrentFileWrapper).collect::<Vec<_>>();
-        let file_index =
-            anifile::find_episode(&files, &self.searcher, &self.series_id, self.episode_number)
-                .await?;
+        let file_index = anifile::find_episode(
+            &files,
+            &self.searcher,
+            self,
+            self.episode_number,
+            ResolveOptions::default(),
+        )
+        .await?;
 
         match file_index {
             Some(index) => Ok(vec![index]),

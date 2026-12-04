@@ -37,7 +37,7 @@ pub enum Route {
     Tracker,
     Series {
         extension: LoadedExtension,
-        series_id: String,
+        series: Box<nero_extensions::types::Series>,
     },
     Settings(SettingsTab),
 }
