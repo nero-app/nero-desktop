@@ -4,7 +4,7 @@ use std::sync::Arc;
 use anyhow::Result as AnyResult;
 use axum::body::Body;
 use axum::http::{Request, Response};
-use librqbit::{Session, SessionOptions};
+use librqbit::{DhtSessionConfig, Session, SessionOptions};
 use nero_media_proxy::resources::{MediaReference, Resource};
 use nero_media_proxy::torrent::librqbit::RqbitTorrentBackend;
 use nero_media_proxy::torrent::{
@@ -176,7 +176,10 @@ impl Media {
             let session = Session::new_with_opts(
                 output_dir.clone(),
                 SessionOptions {
-                    disable_dht_persistence: true,
+                    dht: Some(DhtSessionConfig {
+                        persistence: None,
+                        ..DhtSessionConfig::default()
+                    }),
                     ..SessionOptions::default()
                 },
             )
