@@ -168,7 +168,10 @@ impl Series {
             }
             Message::Related(message) => self.related.update(message).map(Message::Related),
             Message::PlayFirst => {
-                let action = self.episodes.play_first().map(Message::Episodes);
+                let action = self
+                    .episodes
+                    .play_first(player_path.is_some())
+                    .map(Message::Episodes);
                 let scroll_task = operation::scroll_to(
                     Id::new("series-content"),
                     AbsoluteOffset { x: 0.0, y: 0.0 },

@@ -97,7 +97,7 @@ impl Episodes {
                 };
                 Action::run(self.load(cursor))
             }
-            Message::Selected(episode) => self.open_videos(episode),
+            Message::Selected(episode) => self.open_videos(episode, player_path.is_some()),
             Message::VideosLoaded(result) => {
                 if let Some(selected) = &mut self.selected {
                     selected._loading = None;
@@ -134,16 +134,25 @@ impl Episodes {
         }
     }
 
-    pub fn play_first(&mut self) -> Action<Message> {
+    pub fn play_first(&mut self, has_player: bool) -> Action<Message> {
         let first = self.episodes.items().next().cloned();
 
         match first {
-            Some(episode) => self.open_videos(episode),
+            Some(episode) => self.open_videos(episode, has_player),
             None => Action::None,
         }
     }
 
-    fn open_videos(&mut self, episode: Episode) -> Action<Message> {
+    fn open_videos(&mut self, episode: Episode, has_player: bool) -> Action<Message> {
+        if !has_player {
+            self.selected = Some(SelectedEpisode {
+                episode,
+                videos: Fetch::Loading,
+                _loading: None,
+            });
+            return Action::None;
+        }
+
         let (load, handle) = self.load_videos(&episode.id);
 
         self.selected = Some(SelectedEpisode {
