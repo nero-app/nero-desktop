@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
@@ -9,6 +8,8 @@ use nero_extensions::WasmExtension;
 use nero_media_proxy::resources::Resource;
 use nero_media_proxy::torrent::TorrentSource;
 use reqwest::Client;
+use tokio::process::Command;
+use tokio::sync::oneshot;
 use url::Url;
 
 use crate::error::{Error, Result};
@@ -63,11 +64,14 @@ impl Playback {
         let url = reference
             .resolve(&self.proxy_base)
             .map_err(|error| Error::Url(error.to_string()))?;
-        let player = self.player.clone();
 
-        tokio::task::spawn_blocking(move || player.play(&player_path, url.as_str()))
-            .await
-            .map_err(|error| Error::task("start video player", error))??;
+        if let Err(error) = self
+            .player
+            .play(&player_path, url.as_str(), self.media.clone())
+        {
+            self.media.unregister_playback().await;
+            return Err(error);
+        }
 
         Ok(())
     }
@@ -75,23 +79,36 @@ impl Playback {
 
 #[derive(Default)]
 pub struct Player {
-    current: Mutex<Option<Child>>,
+    current: Mutex<Option<oneshot::Sender<()>>>,
 }
 
 impl Player {
-    fn play(&self, player_path: &Path, url: &str) -> Result<()> {
+    fn play(&self, player_path: &Path, url: &str, media: Media) -> Result<()> {
         let mut current = self.current.lock().map_err(|_| Error::PlayerLockPoisoned)?;
 
-        if let Some(mut child) = current.take() {
-            let _ = child.kill();
+        if let Some(cancel) = current.take() {
+            let _ = cancel.send(());
         }
 
-        *current = Some(
-            Command::new(executable(player_path))
-                .arg(url)
-                .spawn()
-                .map_err(|error| Error::PlayerSpawn(error.to_string()))?,
-        );
+        let mut child = Command::new(executable(player_path))
+            .arg(url)
+            .spawn()
+            .map_err(|error| Error::PlayerSpawn(error.to_string()))?;
+
+        let (cancel_tx, cancel_rx) = oneshot::channel();
+        *current = Some(cancel_tx);
+
+        tokio::spawn(async move {
+            tokio::select! {
+                status = child.wait() => {
+                    tracing::debug!(?status, "video player exited; stopping playback");
+                    media.unregister_playback().await;
+                }
+                _ = cancel_rx => {
+                    let _ = child.kill().await;
+                }
+            }
+        });
 
         Ok(())
     }

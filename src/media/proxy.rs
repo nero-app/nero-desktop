@@ -158,6 +158,12 @@ impl Media {
         Ok(reference)
     }
 
+    pub async fn unregister_playback(&self) {
+        let mut configuration = self.configuration.lock().await;
+        configuration.playback_is_torrent = false;
+        self.proxy.unregister("playback").await;
+    }
+
     pub async fn configure(
         &self,
         torrents_enabled: bool,
