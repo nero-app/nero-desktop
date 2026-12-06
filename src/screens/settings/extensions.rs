@@ -11,7 +11,9 @@ use crate::components::divider;
 use crate::components::styles;
 use crate::components::typography::{self, TextExt};
 use crate::error::{Error, Result};
-use crate::extensions::{CacheLimit, ExtensionId, ExtensionMetadata, Options, Registry};
+use crate::extensions::{
+    CacheLimit, ExtensionId, ExtensionMetadata, ExtensionSource, Options, Registry,
+};
 use crate::fetch::Fetch;
 use crate::icons;
 use crate::picker;
@@ -21,10 +23,17 @@ use crate::widgets::extension;
 use super::Action;
 
 struct LoadForm {
-    file_path: PathBuf,
+    source: ExtensionSource,
+    bytes: Arc<[u8]>,
     metadata: Fetch<Arc<ExtensionMetadata>>,
     cache_dir: PathBuf,
     max_cache_size: u64,
+    problem: Option<Error>,
+    operation: Option<Handle>,
+}
+
+struct UrlForm {
+    url: String,
     problem: Option<Error>,
     operation: Option<Handle>,
 }
@@ -33,6 +42,7 @@ enum Dialog {
     None,
     Info(ExtensionId),
     Load(Box<LoadForm>),
+    Url(UrlForm),
 }
 
 pub struct Extensions {
@@ -45,6 +55,10 @@ pub enum Message {
     MetadataLoaded(Result<Arc<ExtensionMetadata>>),
     Pick,
     Picked(Option<PathBuf>),
+    OpenUrlDialog,
+    UrlChanged(String),
+    ConfirmUrl,
+    SourceReady(Result<(ExtensionSource, Arc<[u8]>)>),
     MaxCacheSizeChanged(u64),
     ConfirmLoad,
     LoadFinished(Result<()>),
@@ -71,19 +85,59 @@ impl Extensions {
                 Action::None
             }
             Message::Pick => Action::run(Task::perform(picker::extension(), Message::Picked)),
-            Message::Picked(Some(file_path)) => {
+            Message::Picked(Some(file_path)) => Action::run(Task::perform(
+                read_extension_file(file_path),
+                Message::SourceReady,
+            )),
+            Message::Picked(None) => Action::None,
+            Message::OpenUrlDialog => {
+                self.dialog = Dialog::Url(UrlForm {
+                    url: String::new(),
+                    problem: None,
+                    operation: None,
+                });
+                Action::None
+            }
+            Message::UrlChanged(url) => {
+                if let Dialog::Url(form) = &mut self.dialog {
+                    form.url = url;
+                    form.problem = None;
+                }
+                Action::None
+            }
+            Message::ConfirmUrl => {
+                let Dialog::Url(form) = &mut self.dialog else {
+                    return Action::None;
+                };
+                if form.operation.is_some() {
+                    return Action::None;
+                }
+                let raw = form.url.trim().to_string();
+                let url = match url::Url::parse(&raw) {
+                    Ok(url) if matches!(url.scheme(), "http" | "https") => url,
+                    _ => {
+                        form.problem = Some(Error::Url(format!("invalid URL: {raw}")));
+                        return Action::None;
+                    }
+                };
+                form.problem = None;
+                let (download, handle) =
+                    Task::perform(download_extension(url), Message::SourceReady).abortable();
+                form.operation = Some(handle.abort_on_drop());
+                Action::run(download)
+            }
+            Message::SourceReady(Ok((source, bytes))) => {
                 let Options {
                     cache_dir,
                     max_cache_size,
                 } = Options::default();
-                let inspect = Task::perform(
-                    Registry::inspect(file_path.clone()),
-                    Message::MetadataLoaded,
-                );
+                let inspect =
+                    Task::perform(Registry::inspect(bytes.clone()), Message::MetadataLoaded);
                 let (inspect, handle) = inspect.abortable();
 
                 self.dialog = Dialog::Load(Box::new(LoadForm {
-                    file_path,
+                    source,
+                    bytes,
                     metadata: Fetch::Loading,
                     cache_dir,
                     max_cache_size: max_cache_size.map_or(0, CacheLimit::megabytes),
@@ -93,7 +147,15 @@ impl Extensions {
 
                 Action::run(inspect)
             }
-            Message::Picked(None) => Action::None,
+            Message::SourceReady(Err(error)) => {
+                if let Dialog::Url(form) = &mut self.dialog {
+                    form.operation = None;
+                    form.problem = Some(error);
+                } else {
+                    tracing::error!(%error, "failed to read extension");
+                }
+                Action::None
+            }
             Message::MaxCacheSizeChanged(input) => {
                 if let Dialog::Load(form) = &mut self.dialog {
                     form.max_cache_size = input;
@@ -120,10 +182,11 @@ impl Extensions {
                 };
 
                 let registry = self.registry.clone();
-                let file_path = form.file_path.clone();
+                let source = form.source.clone();
+                let bytes = form.bytes.clone();
 
                 let load = Task::perform(
-                    async move { registry.add(file_path, options).await.map(|_| ()) },
+                    async move { registry.add(source, bytes, options).await.map(|_| ()) },
                     Message::LoadFinished,
                 );
                 let (load, handle) = load.abortable();
@@ -168,6 +231,7 @@ impl Extensions {
                 Element::from(extension::info_dialog(&extension, Message::CloseDialog))
             }
             Dialog::Load(form) => load_dialog(form),
+            Dialog::Url(form) => url_dialog(form),
         };
 
         Some(overlay(dialog, Message::CloseDialog))
@@ -204,18 +268,103 @@ impl Extensions {
                 text(t!("settings.extensions.loaded_label"))
                     .section()
                     .width(Fill),
+                button(text(t!("settings.extensions.load_url")).label())
+                    .on_press(Message::OpenUrlDialog)
+                    .style(styles::outline_button),
                 button(text(t!("settings.extensions.load")).label())
                     .on_press(Message::Pick)
                     .style(styles::outline_button)
             ]
             .align_y(Center)
-            .spacing(16),
+            .spacing(8),
             divider(),
             content
         ]
         .spacing(16)
         .into()
     }
+}
+
+fn url_dialog(form: &UrlForm) -> Element<'_, Message> {
+    let busy = form.operation.is_some();
+    let placeholder = match t!("settings.extensions.load_url_placeholder") {
+        std::borrow::Cow::Borrowed(text) => text,
+        std::borrow::Cow::Owned(_) => "https://...",
+    };
+
+    let input = text_input(placeholder, &form.url)
+        .on_input(Message::UrlChanged)
+        .on_submit(Message::ConfirmUrl)
+        .padding([8, 12])
+        .style(styles::text_field);
+
+    let problem = form.problem.as_ref().map(|error| {
+        text(error.to_string())
+            .caption()
+            .color(iced::Color::from_rgb(0.80, 0.18, 0.18))
+    });
+
+    let confirm_label = if busy {
+        t!("settings.extensions.downloading")
+    } else {
+        t!("common.continue")
+    };
+
+    let actions = row![
+        button(text(t!("common.cancel")).label())
+            .on_press(Message::CloseDialog)
+            .style(styles::outline_button),
+        button(text(confirm_label).label())
+            .on_press_maybe((!busy && !form.url.trim().is_empty()).then_some(Message::ConfirmUrl))
+            .style(styles::primary_button),
+    ]
+    .spacing(8);
+
+    container(
+        column![
+            text(t!("settings.extensions.load_url_title")).section(),
+            input,
+            problem,
+            container(actions).align_right(Fill),
+        ]
+        .spacing(16),
+    )
+    .width(420)
+    .padding(24)
+    .style(|_| container::Style {
+        background: Some(PALETTE.surface.into()),
+        border: iced::border::rounded(12).width(1).color(PALETTE.border),
+        ..container::Style::default()
+    })
+    .into()
+}
+
+async fn read_extension_file(file_path: PathBuf) -> Result<(ExtensionSource, Arc<[u8]>)> {
+    let canonical = tokio::fs::canonicalize(&file_path)
+        .await
+        .map_err(|error| Error::storage("resolve extension path", error))?;
+    let bytes = tokio::fs::read(&canonical)
+        .await
+        .map_err(|error| Error::storage("read extension file", error))?;
+
+    Ok((ExtensionSource::File(canonical), Arc::from(bytes)))
+}
+
+async fn download_extension(url: url::Url) -> Result<(ExtensionSource, Arc<[u8]>)> {
+    let response = reqwest::Client::new()
+        .get(url.as_str())
+        .send()
+        .await
+        .map_err(|error| Error::http("downloading extension", error))?
+        .error_for_status()
+        .map_err(|error| Error::http("downloading extension", error))?;
+
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| Error::http("reading extension download", error))?;
+
+    Ok((ExtensionSource::Url(url), Arc::from(bytes.as_ref())))
 }
 
 fn load_dialog(form: &LoadForm) -> Element<'_, Message> {
@@ -264,7 +413,7 @@ fn load_dialog(form: &LoadForm) -> Element<'_, Message> {
         Fetch::Failed(error) => container(text(error.to_string()).body())
             .center(Fill)
             .into(),
-        Fetch::Loaded(metadata) => extension::meta_panel(&form.file_path, metadata.as_ref()),
+        Fetch::Loaded(metadata) => extension::meta_panel(&form.source, metadata.as_ref()),
     };
 
     extension::load_dialog(

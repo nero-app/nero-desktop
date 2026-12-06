@@ -32,7 +32,7 @@ const VISIBLE_PER_COLLECTION: usize = 4;
 
 #[derive(Default)]
 pub struct Home {
-    state: Option<Active>,
+    state: Option<Box<Active>>,
 }
 
 struct Active {
@@ -80,7 +80,7 @@ impl Home {
 
         (
             Self {
-                state: Some(Active {
+                state: Some(Box::new(Active {
                     extension,
                     images,
                     sections: Fetch::Loading,
@@ -89,7 +89,7 @@ impl Home {
                     previous_featured: None,
                     transition_started: None,
                     transition_progress: 1.0,
-                }),
+                })),
             },
             load,
         )

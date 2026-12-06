@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use crate::error::{Error, Result};
 
-pub use self::registry::{LoadedExtension, Registry};
+pub use self::registry::{ExtensionSource, LoadedExtension, Registry};
 pub use nero_extensions::Metadata as ExtensionMetadata;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

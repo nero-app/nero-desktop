@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use iced::widget::{button, column, row, space, text, Container};
 use iced::{Center, Element, Fill};
 use rust_i18n::t;
@@ -8,20 +6,17 @@ use crate::components::dialog::dialog;
 use crate::components::styles;
 use crate::components::typography::TextExt;
 use crate::components::vertical_divider;
-use crate::extensions::{ExtensionMetadata, LoadedExtension};
+use crate::extensions::{ExtensionMetadata, ExtensionSource, LoadedExtension};
 use crate::icons;
 use crate::theme::PALETTE;
 
 pub fn title(extension: &LoadedExtension) -> String {
-    if let Some(name) = &extension.extension.metadata().name {
-        return name.clone();
-    }
-
     extension
-        .file_path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .extension
+        .metadata()
+        .name
+        .clone()
+        .unwrap_or_else(|| extension.id.to_string())
 }
 
 fn labelled<'a, Message: 'a>(
@@ -75,7 +70,7 @@ where
 }
 
 pub fn meta_panel<Message: 'static>(
-    file_path: &Path,
+    source: &ExtensionSource,
     metadata: &ExtensionMetadata,
 ) -> Element<'static, Message> {
     let fields = [
@@ -128,14 +123,11 @@ pub fn meta_panel<Message: 'static>(
             text(dependencies).body(),
         )
     });
-    let items = column![
-        text(file_path.to_string_lossy().into_owned()).hint(),
-        description
-    ]
-    .extend(fields)
-    .push(dependencies)
-    .spacing(12)
-    .padding([0, 16]);
+    let items = column![text(source.to_string()).hint(), description]
+        .extend(fields)
+        .push(dependencies)
+        .spacing(12)
+        .padding([0, 16]);
 
     iced::widget::scrollable(items)
         .direction(crate::components::layout::vertical_scroll())
@@ -186,7 +178,7 @@ where
 
     dialog(
         title(extension),
-        panels(meta_panel(&extension.file_path, &metadata), panel.into()),
+        panels(meta_panel(&extension.source, &metadata), panel.into()),
         on_close,
     )
 }

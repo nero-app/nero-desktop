@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::fmt;
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use nero_extensions::{ExtensionOptions, WasmExtension, WasmHost};
@@ -13,10 +14,25 @@ use crate::interactions;
 use super::keyvalue::FileStoreBackend;
 use super::{cache_key, portal, CacheLimit, ExtensionId, ExtensionMetadata, Options};
 
+#[derive(Debug, Clone)]
+pub enum ExtensionSource {
+    File(PathBuf),
+    Url(Url),
+}
+
+impl fmt::Display for ExtensionSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ExtensionSource::File(path) => write!(f, "{}", path.display()),
+            ExtensionSource::Url(url) => write!(f, "{url}"),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct LoadedExtension {
     pub id: ExtensionId,
-    pub file_path: PathBuf,
+    pub source: ExtensionSource,
     pub options: Options,
     pub extension: Arc<WasmExtension>,
     callbacks: Arc<portal::Callbacks>,
@@ -37,9 +53,8 @@ impl Registry {
         }
     }
 
-    pub async fn inspect(file_path: impl AsRef<Path>) -> Result<Arc<ExtensionMetadata>> {
-        let file_path = file_path.as_ref().to_owned();
-        let metadata = spawn_blocking(move || WasmHost::inspect(file_path))
+    pub async fn inspect(bytes: Arc<[u8]>) -> Result<Arc<ExtensionMetadata>> {
+        let metadata = spawn_blocking(move || WasmHost::inspect(&bytes))
             .await
             .map_err(|error| Error::task("inspect component", error))?
             .map_err(|error| Error::extension("inspect component", error))?;
@@ -49,13 +64,16 @@ impl Registry {
         Ok(Arc::new(metadata))
     }
 
-    pub async fn add(&self, file_path: PathBuf, options: Options) -> Result<LoadedExtension> {
-        let (file_path, metadata) = spawn_blocking(move || -> Result<_> {
-            let file_path = std::fs::canonicalize(file_path)
-                .map_err(|error| Error::storage("resolve extension path", error))?;
-            let metadata = WasmHost::inspect(&file_path)
-                .map_err(|error| Error::extension("inspect component", error))?;
-            Ok((file_path, metadata))
+    pub async fn add(
+        &self,
+        source: ExtensionSource,
+        bytes: Arc<[u8]>,
+        options: Options,
+    ) -> Result<LoadedExtension> {
+        let inspect_bytes = bytes.clone();
+        let metadata = spawn_blocking(move || {
+            WasmHost::inspect(&inspect_bytes)
+                .map_err(|error| Error::extension("inspect component", error))
         })
         .await
         .map_err(|error| Error::task("inspect component", error))??;
@@ -80,15 +98,14 @@ impl Registry {
             .with_portal(interaction, opener, callbacks.clone());
 
         let host = self.host.clone();
-        let component_path = file_path.clone();
-        let extension = spawn_blocking(move || host.load_extension(component_path, host_options))
+        let extension = spawn_blocking(move || host.load_extension(&bytes, host_options))
             .await
             .map_err(|error| Error::task("load component", error))?
             .map_err(|error| Error::extension("load component", error))?;
 
         let entry = LoadedExtension {
             id: id.clone(),
-            file_path,
+            source,
             options,
             extension: Arc::new(extension),
             callbacks,
