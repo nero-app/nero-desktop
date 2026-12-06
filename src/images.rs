@@ -2,14 +2,18 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use crate::file_store::FileStore;
 use blake3::{Hash, Hasher};
 use iced::widget::image;
 use iced::Task;
 use nero_extensions::types::MediaResource;
+use reqwest::header::CACHE_CONTROL;
 use reqwest::Client;
 
 use crate::error::{Error, Result};
+use crate::file_store::FileStore;
+
+const DEFAULT_TTL_MS: u32 = 7 * 24 * 60 * 60 * 1000;
+const MAX_TTL_MS: u32 = 30 * 24 * 60 * 60 * 1000;
 
 #[derive(Clone)]
 struct DiskCache {
@@ -45,10 +49,10 @@ impl DiskCache {
         }
     }
 
-    async fn insert(&self, hash: Hash, bytes: Vec<u8>) {
+    async fn insert(&self, hash: Hash, bytes: Vec<u8>, ttl_ms: u32) {
         let store = self.store.clone();
         let key = hash.to_hex().to_string();
-        let write = tokio::task::spawn_blocking(move || store.set(&key, bytes, None)).await;
+        let write = tokio::task::spawn_blocking(move || store.set(&key, bytes, Some(ttl_ms))).await;
 
         match write {
             Ok(Ok(())) => {}
@@ -165,13 +169,15 @@ async fn load_image(
         return Ok(image::Handle::from_bytes(bytes));
     }
 
-    let bytes = fetch(client, resource).await?;
-    cache.insert(hash, bytes.clone()).await;
+    let (bytes, ttl_ms) = fetch(client, resource).await?;
+    if let Some(ttl_ms) = ttl_ms {
+        cache.insert(hash, bytes.clone(), ttl_ms).await;
+    }
 
     Ok(image::Handle::from_bytes(bytes))
 }
 
-async fn fetch(client: &Client, resource: MediaResource) -> Result<Vec<u8>> {
+async fn fetch(client: &Client, resource: MediaResource) -> Result<(Vec<u8>, Option<u32>)> {
     let MediaResource::HttpRequest(request) = resource else {
         return Err(Error::UnsupportedImageResource);
     };
@@ -190,11 +196,43 @@ async fn fetch(client: &Client, resource: MediaResource) -> Result<Vec<u8>> {
         .map_err(|error| Error::http("fetching an image", error))?
         .error_for_status()
         .map_err(|error| Error::http("fetching an image", error))?;
-    Ok(response
+    let ttl_ms = parse_cache_ttl(response.headers());
+    let bytes = response
         .bytes()
         .await
         .map_err(|error| Error::http("reading an image response", error))?
-        .to_vec())
+        .to_vec();
+    Ok((bytes, ttl_ms))
+}
+
+fn parse_cache_ttl(headers: &reqwest::header::HeaderMap) -> Option<u32> {
+    let directives = headers
+        .get_all(CACHE_CONTROL)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|header| header.split(','))
+        .map(str::trim);
+
+    let mut max_age = None;
+    for directive in directives {
+        if directive.eq_ignore_ascii_case("no-store") {
+            return None;
+        }
+        if let Some(ms) = parse_max_age(directive) {
+            max_age = Some(ms);
+        }
+    }
+
+    Some(max_age.unwrap_or(DEFAULT_TTL_MS))
+}
+
+fn parse_max_age(directive: &str) -> Option<u32> {
+    let (name, value) = directive.split_once('=')?;
+    if !name.trim().eq_ignore_ascii_case("max-age") {
+        return None;
+    }
+    let seconds: u64 = value.trim().parse().ok()?;
+    (seconds > 0).then(|| seconds.saturating_mul(1000).min(u64::from(MAX_TTL_MS)) as u32)
 }
 
 fn hash(resource: &MediaResource) -> Option<Hash> {
