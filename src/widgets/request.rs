@@ -113,7 +113,10 @@ fn selection_request<'a>(
             .description
             .as_ref()
             .map(|description| text(description).body()),
-        scrollable(choices).height(Length::Fill.max(260.0)),
+        scrollable(choices)
+            .direction(crate::components::layout::vertical_scroll())
+            .style(styles::thin_scrollable)
+            .height(Length::Fill.max(260.0)),
     ]
     .spacing(12);
 

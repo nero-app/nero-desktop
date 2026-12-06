@@ -1,4 +1,4 @@
-use iced::widget::{button, container, pick_list, text_input, toggler};
+use iced::widget::{button, container, pick_list, scrollable, text_input, toggler};
 use iced::{border, Background, Border, Color, Theme};
 
 use crate::theme::PALETTE;
@@ -71,18 +71,24 @@ pub fn card_button(_theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
-pub fn media_card_button(_theme: &Theme, status: button::Status) -> button::Style {
-    button::Style {
-        background: match status {
-            button::Status::Hovered | button::Status::Pressed => {
-                Some(PALETTE.raised_hovered.into())
-            }
-            _ => None,
-        },
-        text_color: PALETTE.text,
-        border: border::rounded(6.0),
-        ..button::Style::default()
-    }
+pub fn thin_scrollable(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
+    let mut style = scrollable::default(theme, status);
+    let scroller = match status {
+        scrollable::Status::Hovered {
+            is_vertical_scrollbar_hovered: true,
+            ..
+        }
+        | scrollable::Status::Dragged {
+            is_vertical_scrollbar_dragged: true,
+            ..
+        } => PALETTE.text_muted,
+        _ => PALETTE.border_hovered,
+    };
+
+    style.vertical_rail.background = None;
+    style.vertical_rail.scroller.background = scroller.into();
+    style.vertical_rail.scroller.border = border::rounded(999.0);
+    style
 }
 
 pub fn bare_button(_theme: &Theme, _status: button::Status) -> button::Style {

@@ -138,6 +138,8 @@ pub fn meta_panel<Message: 'static>(
     .padding([0, 16]);
 
     iced::widget::scrollable(items)
+        .direction(crate::components::layout::vertical_scroll())
+        .style(styles::thin_scrollable)
         .width(Fill)
         .height(Fill)
         .into()

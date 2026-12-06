@@ -3,10 +3,18 @@ use std::sync::Arc;
 
 use anifile::{IndexedFile, ResolveOptions, SearchPage, Searcher};
 use anyhow::Result;
-use nero_extensions::types::Series;
+use nero_extensions::types::{Series, Titles};
 use nero_extensions::{Extractor, WasmExtension};
 use nero_media_proxy::torrent::{TorrentFile, TorrentFileSelector};
 use tokio::sync::RwLock;
+
+pub fn series_titles(titles: &Titles) -> impl Iterator<Item = &str> {
+    std::iter::once(titles.canonical.as_str())
+        .chain(titles.original.as_deref())
+        .chain(titles.romanized.as_deref())
+        .chain(titles.localized.iter().map(|(_, title)| title.as_str()))
+        .chain(titles.alternatives.iter().map(String::as_str))
+}
 
 pub struct SeriesWrapper(Series);
 
@@ -15,8 +23,8 @@ impl anifile::Series for SeriesWrapper {
         &self.0.id
     }
 
-    fn title(&self) -> &str {
-        &self.0.title
+    fn titles(&self) -> impl Iterator<Item = &str> {
+        series_titles(&self.0.titles)
     }
 }
 
@@ -75,8 +83,8 @@ impl anifile::Series for TorrentResolver {
         &self.series.id
     }
 
-    fn title(&self) -> &str {
-        &self.series.title
+    fn titles(&self) -> impl Iterator<Item = &str> {
+        series_titles(&self.series.titles)
     }
 }
 

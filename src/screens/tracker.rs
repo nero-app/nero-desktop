@@ -1,11 +1,11 @@
 use iced::task::Handle;
 use iced::widget::{button, column, container, grid, radio, scrollable, sensor, space, text, Id};
-use iced::{padding, Element, Fill, Task};
+use iced::{Element, Fill, Task};
 use nero_extensions::types::{EntriesPage, WatchStatus};
 use nero_extensions::Tracker as TrackerApi;
 use rust_i18n::t;
 
-use crate::components::layout::sidebar_layout;
+use crate::components::layout::{scroll_padding, sidebar_layout, vertical_scroll};
 use crate::components::styles;
 use crate::components::typography::{self, TextExt};
 use crate::error::{Error, Result};
@@ -73,7 +73,7 @@ pub enum Message {
     StatusSelected(WatchStatus),
     EntriesLoaded(Id, ExtensionId, Result<EntriesPage>),
     ImagesLoaded,
-    Open(LoadedExtension, nero_extensions::types::Series),
+    Open(LoadedExtension, Box<nero_extensions::types::Series>),
 }
 
 impl Tracker {
@@ -166,10 +166,9 @@ impl Tracker {
 
                 Action::run(images)
             }
-            Message::Open(extension, series) => Action::Navigate(Route::Series {
-                extension,
-                series: Box::new(series),
-            }),
+            Message::Open(extension, series) => {
+                Action::Navigate(Route::Series { extension, series })
+            }
         }
     }
 
@@ -263,16 +262,22 @@ impl Tracker {
                         .poster_resource
                         .as_ref()
                         .and_then(|resource| self.images.handle(resource)),
-                    Message::Open(extension.clone(), series.clone()),
+                    Message::Open(extension.clone(), Box::new(series.clone())),
                 )
             }))
             .columns(4)
             .spacing(SERIES_GRID_SPACING)
             .height(SERIES_CARD_RATIO);
-            scrollable(column![cards, footer, errors].spacing(8))
-                .width(Fill)
-                .height(Fill)
-                .into()
+            scrollable(
+                column![cards, footer, errors]
+                    .spacing(8)
+                    .padding(scroll_padding()),
+            )
+            .direction(vertical_scroll())
+            .style(styles::thin_scrollable)
+            .width(Fill)
+            .height(Fill)
+            .into()
         };
 
         content
@@ -294,9 +299,14 @@ impl Tracker {
 
         let panel = column![text(t!("tracker.status")).heading(), statuses,]
             .spacing(16)
-            .padding(padding::right(32).bottom(32).left(16));
+            .padding(scroll_padding());
 
-        scrollable(panel).width(Fill).height(Fill).into()
+        scrollable(panel)
+            .direction(vertical_scroll())
+            .style(styles::thin_scrollable)
+            .width(Fill)
+            .height(Fill)
+            .into()
     }
 }
 

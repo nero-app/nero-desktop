@@ -23,7 +23,7 @@ use crate::server::Server;
 use crate::widgets::toolbar::{self, Link};
 
 enum Screen {
-    Home,
+    Home(home::Home),
     Search(search::Search),
     Tracker(tracker::Tracker),
     Series(Box<series::Series>),
@@ -93,12 +93,12 @@ pub struct State {
 }
 
 pub enum Message {
-    Navigate(Route),
     Booted(Result<Boot>),
     MediaConfigured(Result<PreferenceAction>),
     CallbackReceived(String),
     Interaction(interactions::Message),
     Toolbar(toolbar::Message),
+    Home(home::Message),
     Search(search::Message),
     Tracker(tracker::Message),
     Series(series::Message),
@@ -112,7 +112,7 @@ impl State {
         let (interactions, interaction_transport) = interactions::InteractionState::new();
         let state = Self {
             status: Status::Starting,
-            screen: Screen::Home,
+            screen: Screen::Home(home::Home::default()),
             preferences,
             search_query: String::new(),
             interactions,
@@ -130,8 +130,10 @@ impl State {
         match message {
             Message::Booted(Ok(boot)) => {
                 i18n::set_language(self.preferences.language());
+                let (screen, task) = home::Home::new(boot.extensions.as_ref(), boot.images.clone());
+                self.screen = Screen::Home(screen);
                 self.status = Status::Ready(boot);
-                return Task::none();
+                return task.map(Message::Home);
             }
             Message::Booted(Err(error)) => {
                 tracing::error!(%error, "the application runtime failed to start");
@@ -185,7 +187,9 @@ impl State {
                     .map(Message::Search),
             ),
             (_, Message::Toolbar(toolbar::Message::Search)) => Action::Navigate(Route::Search),
-            (_, Message::Navigate(route)) => Action::Navigate(route),
+            (Screen::Home(screen), Message::Home(message)) => {
+                screen.update(message).map(Message::Home)
+            }
             (Screen::Search(screen), Message::Search(message)) => {
                 screen.update(message).map(Message::Search)
             }
@@ -270,7 +274,10 @@ impl State {
         };
 
         match route {
-            Route::Home => (Screen::Home, Task::none()),
+            Route::Home => {
+                let (screen, task) = home::Home::new(boot.extensions.as_ref(), boot.images.clone());
+                (Screen::Home(screen), task.map(Message::Home))
+            }
             Route::Search => {
                 let (screen, task) = search::Search::new(
                     boot.extensions.as_ref(),
@@ -302,9 +309,15 @@ impl State {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
+        let screen = match &self.screen {
+            Screen::Home(screen) => screen.subscription().map(Message::Home),
+            _ => Subscription::none(),
+        };
+
         Subscription::batch([
             iced::event::listen_url().map(Message::CallbackReceived),
             self.interactions.subscription().map(Message::Interaction),
+            screen,
         ])
     }
 
@@ -317,7 +330,7 @@ impl State {
                 .center(Fill)
                 .into(),
             Status::Ready(_) => match &self.screen {
-                Screen::Home => home::view(Route::Search).map(Message::Navigate),
+                Screen::Home(screen) => screen.view().map(Message::Home),
                 Screen::Search(screen) => screen.view().map(Message::Search),
                 Screen::Tracker(screen) => screen.view().map(Message::Tracker),
                 Screen::Series(screen) => screen
@@ -335,7 +348,7 @@ impl State {
 
         let content = if matches!(self.status, Status::Ready(_)) {
             let active = match &self.screen {
-                Screen::Home => Some(Link::Home),
+                Screen::Home(_) => Some(Link::Home),
                 Screen::Search(_) | Screen::Series(_) => None,
                 Screen::Tracker(_) => Some(Link::Tracker),
                 Screen::Settings(screen) => Some(match screen.tab() {
@@ -352,9 +365,7 @@ impl State {
             screen
         };
         let overlay = match &self.screen {
-            Screen::Series(screen) => screen
-                .overlay()
-                .map(|overlay| overlay.map(Message::Series)),
+            Screen::Series(screen) => screen.overlay().map(|overlay| overlay.map(Message::Series)),
             Screen::Settings(screen) => screen
                 .overlay()
                 .map(|overlay| overlay.map(Message::Settings)),

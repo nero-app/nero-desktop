@@ -6,9 +6,10 @@ use crate::theme::PALETTE;
 
 pub fn cover<'a, Message: 'a>(
     handle: Option<Handle>,
-    radius: f32,
+    radius: impl Into<border::Radius>,
     placeholder_size: f32,
 ) -> Element<'a, Message> {
+    let radius = radius.into();
     match handle {
         Some(handle) => image(handle)
             .width(Fill)

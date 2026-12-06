@@ -1,10 +1,11 @@
 mod episodes;
+mod related;
 mod tracking;
 
 use iced::widget::operation;
 use iced::widget::scrollable::{AbsoluteOffset, Viewport};
-use iced::widget::{button, column, container, row, scrollable, space, text, Id};
-use iced::{padding, Center, Element, Fill, Length, Task};
+use iced::widget::{button, column, container, row, scrollable, text, Id};
+use iced::{Center, Element, Fill, Length, Task};
 use nero_extensions::types::Series as SeriesData;
 use nero_extensions::Extractor;
 use rust_i18n::t;
@@ -12,7 +13,7 @@ use std::path::Path;
 
 use crate::components::dialog::overlay;
 use crate::components::image::cover;
-use crate::components::layout::media_layout;
+use crate::components::layout::{media_layout, scroll_padding, vertical_scroll};
 use crate::components::styles;
 use crate::components::tabs::tabs;
 use crate::components::typography::{self, TextExt};
@@ -49,6 +50,7 @@ pub struct Series {
     tab: Tab,
     series: Fetch<SeriesData>,
     episodes: episodes::Episodes,
+    related: related::Related,
     tracking: Option<tracking::Tracking>,
     showing_extension: bool,
     scroll_offset: AbsoluteOffset,
@@ -59,6 +61,7 @@ pub enum Message {
     SeriesLoaded(Result<SeriesData>),
     ImageLoaded,
     Episodes(episodes::Message),
+    Related(related::Message),
     Tracking(tracking::Message),
     PlayFirst,
     ExtensionClicked,
@@ -75,12 +78,10 @@ impl Series {
         series: nero_extensions::types::Series,
     ) -> (Self, Task<Message>) {
         let series_id = series.id.clone();
-        let (episodes, load_episodes) = episodes::Episodes::new(
-            playback,
-            images.clone(),
-            extension.clone(),
-            series,
-        );
+        let (episodes, load_episodes) =
+            episodes::Episodes::new(playback, images.clone(), extension.clone(), series);
+
+        let related = related::Related::new(images.clone(), extension.clone(), series_id.clone());
 
         let (tracking, load_tracking) = if extension.extension.supports_tracker() {
             let (tracking, task) = tracking::Tracking::new(extension.clone(), series_id.clone());
@@ -108,6 +109,7 @@ impl Series {
             tab: Tab::Episodes,
             series: Fetch::Loading,
             episodes,
+            related,
             tracking,
             showing_extension: false,
             scroll_offset: AbsoluteOffset::default(),
@@ -116,10 +118,7 @@ impl Series {
         (
             screen,
             Task::batch([
-                operation::scroll_to(
-                    Id::new("series-content"),
-                    AbsoluteOffset { x: 0.0, y: 0.0 },
-                ),
+                operation::scroll_to(Id::new("series-content"), AbsoluteOffset { x: 0.0, y: 0.0 }),
                 load_series,
                 load_episodes.map(Message::Episodes),
                 load_tracking,
@@ -150,12 +149,9 @@ impl Series {
                         Id::new("series-content"),
                         AbsoluteOffset { x: 0.0, y: 0.0 },
                     )),
-                    episodes::Message::Back | episodes::Message::VideoSelected(_) => {
-                        Some(operation::scroll_to(
-                            Id::new("series-content"),
-                            self.scroll_offset,
-                        ))
-                    }
+                    episodes::Message::Back | episodes::Message::VideoSelected(_) => Some(
+                        operation::scroll_to(Id::new("series-content"), self.scroll_offset),
+                    ),
                     _ => None,
                 };
                 let action = self
@@ -164,10 +160,13 @@ impl Series {
                     .map(Message::Episodes);
                 match (action, scroll_task) {
                     (Action::None, Some(task)) => Action::run(task),
-                    (Action::Run(existing), Some(task)) => Action::run(Task::batch([existing, task])),
+                    (Action::Run(existing), Some(task)) => {
+                        Action::run(Task::batch([existing, task]))
+                    }
                     (action, _) => action,
                 }
             }
+            Message::Related(message) => self.related.update(message).map(Message::Related),
             Message::PlayFirst => {
                 let action = self.episodes.play_first().map(Message::Episodes);
                 let scroll_task = operation::scroll_to(
@@ -196,7 +195,11 @@ impl Series {
             }
             Message::TabSelected(tab) => {
                 self.tab = tab;
-                Action::None
+                if tab == Tab::Related {
+                    Action::run(self.related.ensure_loaded().map(Message::Related))
+                } else {
+                    Action::None
+                }
             }
         }
     }
@@ -225,7 +228,7 @@ impl Series {
     fn content(&self, has_player: bool) -> Element<'_, Message> {
         let body = if let Some(selected) = self.episodes.selected_view(has_player) {
             container(selected.map(Message::Episodes))
-                .padding(padding::right(32).bottom(32).left(32))
+                .padding(scroll_padding())
                 .into()
         } else {
             match &self.series {
@@ -237,17 +240,19 @@ impl Series {
                         tabs(Tab::ALL, self.tab, Tab::label, Message::TabSelected),
                         match self.tab {
                             Tab::Episodes => self.episodes.view().map(Message::Episodes),
-                            Tab::Related => space().into(),
+                            Tab::Related => self.related.view().map(Message::Related),
                         },
                     ]
                     .spacing(16)
-                    .padding(padding::right(32).bottom(32).left(32)),
+                    .padding(scroll_padding()),
                 ),
             }
         };
 
         scrollable(body)
             .id(Id::new("series-content"))
+            .direction(vertical_scroll())
+            .style(styles::thin_scrollable)
             .on_scroll(Message::Scrolled)
             .width(Fill)
             .height(Fill)
@@ -255,7 +260,7 @@ impl Series {
     }
 
     fn header<'a>(&'a self, series: &'a SeriesData) -> Element<'a, Message> {
-        let title = text(&series.title).title().truncate();
+        let title = text(&series.titles.canonical).title().truncate();
         let extension = self.extension.id.as_ref();
 
         let subtitle = container(

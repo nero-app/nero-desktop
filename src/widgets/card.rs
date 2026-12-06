@@ -16,11 +16,9 @@ const THUMBNAIL_RADIUS: f32 = 8.0;
 
 const CAPTION_GAP: f32 = 4.0;
 
-const SERIES_CARD_PADDING: f32 = 4.0;
-
 pub const EPISODE_GRID_SPACING: f32 = 4.0;
 
-pub const SERIES_GRID_SPACING: f32 = 0.0;
+pub const SERIES_GRID_SPACING: f32 = 4.0;
 
 pub const EPISODE_CARD_RATIO: Sizing = Sizing::AspectRatio(3.0 / 2.0);
 
@@ -72,18 +70,28 @@ pub fn series_card<'a, Message>(
 where
     Message: Clone + 'static,
 {
-    let poster = column![
-        cover(poster, THUMBNAIL_RADIUS, 28.0),
-        text(&series.title).caption()
-    ];
-
-    button(poster.spacing(CAPTION_GAP))
-        .on_press(on_press)
-        .padding(SERIES_CARD_PADDING)
+    let scrim = container(iced::widget::space())
         .width(Fill)
         .height(Fill)
-        .style(styles::media_card_button)
-        .into()
+        .style(|_| container::Style {
+            background: Some(PALETTE.media_scrim.into()),
+            border: border::rounded(THUMBNAIL_RADIUS),
+            ..container::Style::default()
+        });
+
+    button(
+        column![
+            hover(cover(poster, THUMBNAIL_RADIUS, 28.0), scrim),
+            text(&series.titles.canonical).caption()
+        ]
+        .spacing(CAPTION_GAP),
+    )
+    .on_press(on_press)
+    .padding(0)
+    .width(Fill)
+    .height(Fill)
+    .style(styles::bare_button)
+    .into()
 }
 
 pub fn video_card<Message>(video: &Video, on_press: Message) -> Element<'_, Message>

@@ -26,7 +26,6 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> Color {
 pub struct Palette {
     pub surface: Color,
     pub raised: Color,
-    pub raised_hovered: Color,
     pub placeholder: Color,
     pub separator: Color,
     pub border: Color,
@@ -45,7 +44,6 @@ pub struct Palette {
 pub const PALETTE: Palette = Palette {
     surface: rgb(255, 255, 255),
     raised: rgb(245, 245, 245),
-    raised_hovered: rgb(212, 212, 212),
     placeholder: rgb(229, 229, 229),
     separator: rgb(229, 229, 229),
     border: rgb(212, 212, 212),

@@ -1,12 +1,12 @@
 use iced::task::Handle;
 use iced::widget::{button, checkbox, column, container, grid, scrollable, sensor, space, text};
-use iced::{padding, Element, Fill, Task};
+use iced::{Element, Fill, Task};
 use nero_extensions::types::{FilterCategory, SearchFilter, SeriesPage};
 use nero_extensions::Extractor;
 use rust_i18n::t;
 use std::collections::HashSet;
 
-use crate::components::layout::sidebar_layout;
+use crate::components::layout::{scroll_padding, sidebar_layout, vertical_scroll};
 use crate::components::styles;
 use crate::components::typography::{self, TextExt};
 use crate::error::{Error, Result};
@@ -131,7 +131,7 @@ pub enum Message {
     ToggleFilter(ExtensionId, String, String),
     ToggleCategory(ExtensionId, String),
 
-    Open(LoadedExtension, nero_extensions::types::Series),
+    Open(LoadedExtension, Box<nero_extensions::types::Series>),
 }
 
 impl Search {
@@ -221,10 +221,9 @@ impl Search {
 
                 Action::None
             }
-            Message::Open(extension, series) => Action::Navigate(Route::Series {
-                extension,
-                series: Box::new(series),
-            }),
+            Message::Open(extension, series) => {
+                Action::Navigate(Route::Series { extension, series })
+            }
         }
     }
 
@@ -270,7 +269,7 @@ impl Search {
                         .poster_resource
                         .as_ref()
                         .and_then(|resource| self.images.handle(resource)),
-                    Message::Open(extension.extension.clone(), series.clone()),
+                    Message::Open(extension.extension.clone(), Box::new(series.clone())),
                 )
             })
         }))
@@ -343,10 +342,16 @@ impl Search {
                 .into();
         }
 
-        scrollable(column![cards, footer, errors].spacing(8))
-            .width(Fill)
-            .height(Fill)
-            .into()
+        scrollable(
+            column![cards, footer, errors]
+                .spacing(8)
+                .padding(scroll_padding()),
+        )
+        .direction(vertical_scroll())
+        .style(styles::thin_scrollable)
+        .width(Fill)
+        .height(Fill)
+        .into()
     }
 
     fn sidebar(&self) -> Element<'_, Message> {
@@ -357,11 +362,14 @@ impl Search {
             .iter()
             .map(|extension| filters_view(extension, named));
 
-        let panel = column(panels)
-            .spacing(16)
-            .padding(padding::right(32).bottom(32).left(16));
+        let panel = column(panels).spacing(16).padding(scroll_padding());
 
-        scrollable(panel).width(Fill).height(Fill).into()
+        scrollable(panel)
+            .direction(vertical_scroll())
+            .style(styles::thin_scrollable)
+            .width(Fill)
+            .height(Fill)
+            .into()
     }
 }
 

@@ -31,15 +31,18 @@ where
         .style(styles::outline_button)
         .on_press(on_back);
 
-    let header = row![back, text(title).title()]
-        .spacing(12)
-        .align_y(Center);
+    let header = row![back, text(title).title()].spacing(12).align_y(Center);
 
     let description = episode
         .description
         .as_deref()
         .filter(|description| !description.is_empty())
-        .map(|description| text(description).body().color(PALETTE.text_muted).width(Fill));
+        .map(|description| {
+            text(description)
+                .body()
+                .color(PALETTE.text_muted)
+                .width(Fill)
+        });
 
     let sources = if has_player {
         match videos {

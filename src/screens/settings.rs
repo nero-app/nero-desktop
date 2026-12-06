@@ -8,7 +8,7 @@ use iced::widget::{button, column, scrollable, text};
 use iced::{padding, Element, Fill};
 use rust_i18n::t;
 
-use crate::components::layout::sidebar_layout;
+use crate::components::layout::{scroll_padding, sidebar_layout, vertical_scroll};
 use crate::components::styles;
 use crate::components::typography::TextExt;
 use crate::extensions::Registry;
@@ -134,9 +134,14 @@ impl Settings {
             body
         ]
         .spacing(32)
-        .padding(padding::right(32).bottom(32).left(32));
+        .padding(scroll_padding());
 
-        scrollable(content).width(Fill).height(Fill).into()
+        scrollable(content)
+            .direction(vertical_scroll())
+            .style(styles::thin_scrollable)
+            .width(Fill)
+            .height(Fill)
+            .into()
     }
 
     fn sidebar(&self) -> Element<'_, Message> {
@@ -158,7 +163,7 @@ impl Settings {
             .spacing(4)
             .width(Fill)
             .height(Fill)
-            .padding(padding::right(32).bottom(32).left(16))
+            .padding(padding::bottom(8))
             .into()
     }
 }
