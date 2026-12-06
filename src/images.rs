@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use crate::file_store::FileStore;
 use blake3::{Hash, Hasher};
 use iced::widget::image;
 use iced::Task;
 use nero_extensions::types::MediaResource;
-use nero_file_store::FileStore;
 use reqwest::Client;
 
 use crate::error::{Error, Result};

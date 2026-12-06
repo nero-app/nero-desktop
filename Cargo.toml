@@ -35,7 +35,6 @@ nero-media-proxy = { git = "https://github.com/nero-app/libnero.git", rev = "6ec
 anifile = { git = "https://github.com/dacchidocchi/anifile.git", rev = "7718545" }
 librqbit = "8.1.1"
 anyhow = "1.0.104"
-nero-file-store = { git = "https://github.com/nero-app/libnero.git", rev = "a7b0302" }
 
 async-trait = "0.1.92"
 axum = "0.8.9"

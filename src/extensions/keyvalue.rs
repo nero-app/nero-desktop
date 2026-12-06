@@ -1,10 +1,10 @@
 use std::{path::PathBuf, sync::Arc};
 
 use nero_extensions::keyvalue_ttl::{Bucket, Error as StoreError, KeyResponse, Store};
-use nero_file_store::{Error as FileStoreError, FileStore};
 use tokio::task::spawn_blocking;
 
 use crate::error::{Error, Result};
+use crate::file_store::{Error as FileStoreError, FileStore};
 
 pub struct FileStoreBackend {
     store: Arc<FileStore>,
@@ -20,6 +20,14 @@ impl FileStoreBackend {
         Ok(Self {
             store: Arc::new(store),
         })
+    }
+
+    pub async fn clear(&self) -> Result<()> {
+        let store = self.store.clone();
+        spawn_blocking(move || store.clear())
+            .await
+            .map_err(|error| Error::task("clear extension cache", error))?
+            .map_err(|error| Error::storage("clear extension cache", error))
     }
 }
 

@@ -63,6 +63,8 @@ pub enum Message {
     ConfirmLoad,
     LoadFinished(Result<()>),
     Open(ExtensionId),
+    ClearCache(ExtensionId),
+    CacheCleared(Result<()>),
     Unload(ExtensionId),
     CloseDialog,
 }
@@ -209,6 +211,20 @@ impl Extensions {
                 self.dialog = Dialog::Info(id);
                 Action::None
             }
+            Message::ClearCache(id) => {
+                let Some(extension) = self.registry.get(&id) else {
+                    return Action::None;
+                };
+                Action::run(Task::perform(
+                    async move { extension.clear_cache().await },
+                    Message::CacheCleared,
+                ))
+            }
+            Message::CacheCleared(Ok(())) => Action::None,
+            Message::CacheCleared(Err(error)) => {
+                tracing::error!(%error, "failed to clear extension cache");
+                Action::None
+            }
             Message::Unload(id) => {
                 if self.registry.remove(&id).is_none() {
                     tracing::warn!(%id, "asked to unload an extension that is not loaded");
@@ -228,7 +244,11 @@ impl Extensions {
             Dialog::Info(id) => {
                 let extension = self.registry.get(id)?;
 
-                Element::from(extension::info_dialog(&extension, Message::CloseDialog))
+                Element::from(extension::info_dialog(
+                    &extension,
+                    Some(Message::ClearCache(id.clone())),
+                    Message::CloseDialog,
+                ))
             }
             Dialog::Load(form) => load_dialog(form),
             Dialog::Url(form) => url_dialog(form),

@@ -35,7 +35,14 @@ pub struct LoadedExtension {
     pub source: ExtensionSource,
     pub options: Options,
     pub extension: Arc<WasmExtension>,
+    keyvalue: Arc<FileStoreBackend>,
     callbacks: Arc<portal::Callbacks>,
+}
+
+impl LoadedExtension {
+    pub async fn clear_cache(&self) -> Result<()> {
+        self.keyvalue.clear().await
+    }
 }
 
 pub struct Registry {
@@ -94,7 +101,7 @@ impl Registry {
         let opener = Arc::new(portal::Opener);
         let callbacks = Arc::new(portal::Callbacks::new(&id));
         let host_options = ExtensionOptions::default()
-            .with_keyvalue(keyvalue)
+            .with_keyvalue(keyvalue.clone())
             .with_portal(interaction, opener, callbacks.clone());
 
         let host = self.host.clone();
@@ -108,6 +115,7 @@ impl Registry {
             source,
             options,
             extension: Arc::new(extension),
+            keyvalue,
             callbacks,
         };
 

@@ -3,6 +3,7 @@ mod components;
 mod error;
 mod extensions;
 mod fetch;
+mod file_store;
 mod i18n;
 mod icons;
 mod images;

@@ -149,6 +149,7 @@ fn panels<'a, Message: 'a>(
 
 pub fn info_dialog<Message>(
     extension: &LoadedExtension,
+    on_clear_cache: Option<Message>,
     on_close: Message,
 ) -> Container<'static, Message>
 where
@@ -161,6 +162,19 @@ where
         None => t!("common.unlimited").to_string(),
     };
 
+    let clear = on_clear_cache.map(|message| {
+        button(
+            text(t!("settings.extensions.options.clear_cache"))
+                .body()
+                .center()
+                .width(Fill),
+        )
+        .on_press(message)
+        .width(Fill)
+        .padding(10)
+        .style(styles::outline_button)
+    });
+
     let panel = column![
         text(t!("settings.extensions.options.title")).section(),
         labelled(
@@ -171,10 +185,13 @@ where
             t!("settings.extensions.options.max_cache_size"),
             text(limit).body()
         ),
+        space().height(Fill),
+        clear,
     ]
     .spacing(16)
     .padding([0, 16])
-    .width(Fill);
+    .width(Fill)
+    .height(Fill);
 
     dialog(
         title(extension),
