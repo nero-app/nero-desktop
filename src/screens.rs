@@ -1,4 +1,5 @@
 pub mod home;
+pub mod logs;
 pub mod search;
 pub mod series;
 pub mod settings;

@@ -87,6 +87,17 @@ title = "Torrent Support"
 description = "Allow the application to stream and download torrents directly"
 output_folder_label = "Output Folder"
 
+[settings.app.console]
+title = "Log Console"
+description = "Open a separate window to inspect live logs"
+open = "Open Console"
+
+[logs]
+title = "Nero Logs"
+filter_placeholder = "Filter by target or message..."
+clear = "Clear"
+empty = "No log entries match the current filter."
+
 [interactions]
 requested_by = "Requested by %{extension}"
 reference = "Reference"

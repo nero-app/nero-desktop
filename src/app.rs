@@ -1,8 +1,9 @@
 use std::net::Ipv4Addr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use iced::widget::{container, stack, text};
-use iced::{Element, Fill, Subscription, Task};
+use iced::{window, Element, Fill, Size, Subscription, Task};
 use reqwest::Client;
 use rust_i18n::t;
 use tokio::net::TcpListener;
@@ -15,10 +16,11 @@ use crate::extensions::{default_cache_dir, Registry};
 use crate::i18n;
 use crate::images::Images;
 use crate::interactions;
+use crate::logs::LogHandle;
 use crate::media::Media;
 use crate::player::Playback;
 use crate::preferences::{MediaProxyPreferences, PreferenceAction, Preferences};
-use crate::screens::{home, search, series, settings, tracker, Action, Route, SettingsTab};
+use crate::screens::{home, logs, search, series, settings, tracker, Action, Route, SettingsTab};
 use crate::server::Server;
 use crate::widgets::toolbar::{self, Link};
 
@@ -85,6 +87,9 @@ impl Boot {
 }
 
 pub struct State {
+    main_window: window::Id,
+    logs_window: Option<window::Id>,
+    logs: logs::Logs,
     status: Status,
     screen: Screen,
     preferences: Preferences,
@@ -96,6 +101,7 @@ pub enum Message {
     Booted(Result<Boot>),
     MediaConfigured(Result<PreferenceAction>),
     CallbackReceived(String),
+    WindowClosed(window::Id),
     Interaction(interactions::Message),
     Toolbar(toolbar::Message),
     Home(home::Message),
@@ -103,14 +109,44 @@ pub enum Message {
     Tracker(tracker::Message),
     Series(series::Message),
     Settings(settings::Message),
+    Logs(logs::Message),
+}
+
+fn main_window_settings() -> window::Settings {
+    window::Settings {
+        size: Size::new(1024.0, 640.0),
+        min_size: Some(Size::new(768.0, 480.0)),
+        max_size: Some(Size::new(1280.0, 800.0)),
+        position: window::Position::Centered,
+        #[cfg(target_os = "macos")]
+        platform_specific: window::settings::PlatformSpecific {
+            title_hidden: true,
+            titlebar_transparent: true,
+            fullsize_content_view: true,
+        },
+        ..window::Settings::default()
+    }
+}
+
+fn logs_window_settings() -> window::Settings {
+    window::Settings {
+        size: Size::new(820.0, 480.0),
+        min_size: Some(Size::new(560.0, 320.0)),
+        ..window::Settings::default()
+    }
 }
 
 impl State {
-    pub fn new() -> (Self, Task<Message>) {
+    pub fn new(logs_handle: LogHandle) -> (Self, Task<Message>) {
+        let (main_window, open_main) = window::open(main_window_settings());
         let preferences = Preferences::default();
         let media_preferences = preferences.media_proxy().clone();
         let (interactions, interaction_transport) = interactions::InteractionState::new();
+        let logs = logs::Logs::new(logs_handle);
         let state = Self {
+            main_window,
+            logs_window: None,
+            logs,
             status: Status::Starting,
             screen: Screen::Home(home::Home::default()),
             preferences,
@@ -118,12 +154,20 @@ impl State {
             interactions,
         };
 
-        let task = Task::perform(
+        let boot = Task::perform(
             Boot::new(media_preferences, interaction_transport),
             Message::Booted,
         );
 
-        (state, task)
+        (state, Task::batch([open_main.discard(), boot]))
+    }
+
+    pub fn title(&self, id: window::Id) -> String {
+        if Some(id) == self.logs_window {
+            t!("logs.title").into_owned()
+        } else {
+            String::from("Nero")
+        }
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -156,6 +200,20 @@ impl State {
                     }
                 }
 
+                return Task::none();
+            }
+            Message::WindowClosed(id) => {
+                if Some(id) == self.logs_window {
+                    self.logs_window = None;
+                    return Task::none();
+                }
+                if id == self.main_window {
+                    return iced::exit();
+                }
+                return Task::none();
+            }
+            Message::Logs(message) => {
+                self.logs.update(message);
                 return Task::none();
             }
             Message::Interaction(message) => {
@@ -224,7 +282,18 @@ impl State {
                 self.screen = next;
                 task
             }
-            Action::Emit(PreferenceAction::TorrentEnabled(enabled)) => {
+            Action::Emit(settings::Output::OpenLogs) => {
+                if let Some(id) = self.logs_window {
+                    return window::gain_focus(id);
+                }
+                let (id, task) = window::open(logs_window_settings());
+                self.logs_window = Some(id);
+                self.logs.update(logs::Message::Refresh);
+                task.discard()
+            }
+            Action::Emit(settings::Output::Preference(PreferenceAction::TorrentEnabled(
+                enabled,
+            ))) => {
                 let Status::Ready(boot) = &self.status else {
                     return Task::none();
                 };
@@ -241,7 +310,9 @@ impl State {
                     Message::MediaConfigured,
                 )
             }
-            Action::Emit(PreferenceAction::TorrentOutputFolder(output_dir)) => {
+            Action::Emit(settings::Output::Preference(PreferenceAction::TorrentOutputFolder(
+                output_dir,
+            ))) => {
                 let Status::Ready(boot) = &self.status else {
                     return Task::none();
                 };
@@ -258,7 +329,7 @@ impl State {
                     Message::MediaConfigured,
                 )
             }
-            Action::Emit(action) => {
+            Action::Emit(settings::Output::Preference(action)) => {
                 if let Some(language) = self.preferences.update(action) {
                     i18n::set_language(language);
                 }
@@ -313,15 +384,27 @@ impl State {
             Screen::Home(screen) => screen.subscription().map(Message::Home),
             _ => Subscription::none(),
         };
+        let logs_poll = if self.logs_window.is_some() {
+            iced::time::every(Duration::from_millis(250))
+                .map(|_| Message::Logs(logs::Message::Refresh))
+        } else {
+            Subscription::none()
+        };
 
         Subscription::batch([
+            window::close_events().map(Message::WindowClosed),
             iced::event::listen_url().map(Message::CallbackReceived),
             self.interactions.subscription().map(Message::Interaction),
             screen,
+            logs_poll,
         ])
     }
 
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self, id: window::Id) -> Element<'_, Message> {
+        if Some(id) == self.logs_window {
+            return self.logs.view().map(Message::Logs);
+        }
+
         let screen = match &self.status {
             Status::Starting => container(text(t!("common.loading")).body())
                 .center(Fill)

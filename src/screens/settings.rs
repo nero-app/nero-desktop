@@ -16,6 +16,11 @@ use crate::i18n::Language;
 use crate::preferences::{MediaProxyPreferences, PreferenceAction};
 use crate::screens::SettingsTab;
 
+pub enum Output {
+    Preference(PreferenceAction),
+    OpenLogs,
+}
+
 enum Section {
     App,
     Extensions(Box<extensions::Extensions>),
@@ -61,7 +66,7 @@ pub enum Message {
     TabSelected(SettingsTab),
 }
 
-pub type Action<Message> = crate::screens::Action<Message, PreferenceAction>;
+pub type Action<Message> = crate::screens::Action<Message, Output>;
 
 impl Settings {
     pub fn new(extensions: Arc<Registry>, tab: SettingsTab) -> Self {

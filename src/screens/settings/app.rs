@@ -25,23 +25,33 @@ pub enum Message {
     PickOutputFolder,
     OutputFolderPicked(Option<PathBuf>),
     ResetOutputFolder,
+    OpenConsole,
 }
 
 pub fn update(message: Message) -> Action<Message> {
     match message {
-        Message::LanguageSelected(language) => Action::emit(PreferenceAction::Language(language)),
+        Message::LanguageSelected(language) => Action::emit(super::Output::Preference(
+            PreferenceAction::Language(language),
+        )),
         Message::PickPlayer => Action::run(Task::perform(picker::player(), Message::PlayerPicked)),
-        Message::PlayerPicked(Some(path)) => Action::emit(PreferenceAction::PlayerPath(path)),
+        Message::PlayerPicked(Some(path)) => Action::emit(super::Output::Preference(
+            PreferenceAction::PlayerPath(path),
+        )),
         Message::PlayerPicked(None) => Action::None,
-        Message::ToggleTorrent(enabled) => Action::emit(PreferenceAction::TorrentEnabled(enabled)),
+        Message::ToggleTorrent(enabled) => Action::emit(super::Output::Preference(
+            PreferenceAction::TorrentEnabled(enabled),
+        )),
         Message::PickOutputFolder => {
             Action::run(Task::perform(picker::folder(), Message::OutputFolderPicked))
         }
-        Message::OutputFolderPicked(Some(folder)) => {
-            Action::emit(PreferenceAction::TorrentOutputFolder(Some(folder)))
-        }
+        Message::OutputFolderPicked(Some(folder)) => Action::emit(super::Output::Preference(
+            PreferenceAction::TorrentOutputFolder(Some(folder)),
+        )),
         Message::OutputFolderPicked(None) => Action::None,
-        Message::ResetOutputFolder => Action::emit(PreferenceAction::TorrentOutputFolder(None)),
+        Message::ResetOutputFolder => Action::emit(super::Output::Preference(
+            PreferenceAction::TorrentOutputFolder(None),
+        )),
+        Message::OpenConsole => Action::emit(super::Output::OpenLogs),
     }
 }
 
@@ -55,8 +65,29 @@ pub fn view<'a>(
         divider(),
         player(player_path),
         divider(),
-        torrents(media_proxy)
+        torrents(media_proxy),
+        divider(),
+        console(),
     ]
+    .spacing(16)
+    .into()
+}
+
+fn console<'a>() -> Element<'a, Message> {
+    row![
+        column![
+            text(t!("settings.app.console.title")).section(),
+            text(t!("settings.app.console.description"))
+                .label()
+                .color(PALETTE.text_muted),
+        ]
+        .spacing(4)
+        .width(Fill),
+        button(text(t!("settings.app.console.open")).label())
+            .on_press(Message::OpenConsole)
+            .style(styles::outline_button),
+    ]
+    .align_y(Center)
     .spacing(16)
     .into()
 }
