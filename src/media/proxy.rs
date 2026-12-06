@@ -137,21 +137,16 @@ impl Media {
     pub async fn register_playback(
         &self,
         resource: Resource,
-        resolver: Option<TorrentResolver>,
+        resolver: TorrentResolver,
     ) -> Result<MediaReference> {
         let mut configuration = self.configuration.lock().await;
         let is_torrent = matches!(&resource, Resource::Torrent(_));
 
-        if is_torrent {
-            if self.backend.output_dir().await.is_none() {
-                return Err(Error::TorrentDisabled);
-            }
-
-            let resolver = resolver
-                .ok_or_else(|| Error::Torrent("torrent resolver is missing".to_string()))?;
-            self.resolver.set(Arc::new(resolver)).await;
+        if is_torrent && self.backend.output_dir().await.is_none() {
+            return Err(Error::TorrentDisabled);
         }
 
+        self.resolver.set(Arc::new(resolver)).await;
         let reference = self.proxy.register("playback", resource).await;
         configuration.playback_is_torrent = is_torrent;
 

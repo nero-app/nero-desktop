@@ -86,7 +86,7 @@ impl Boot {
         Ok(Self {
             extensions,
             images,
-            playback: Playback::new(http_client, media.clone(), media_base_url),
+            playback: Playback::new(media.clone(), media_base_url),
             media,
         })
     }

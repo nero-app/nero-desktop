@@ -28,8 +28,8 @@ iced = { git = "https://github.com/iced-rs/iced.git", rev = "3de4514", features 
 ] }
 rust-i18n = "4.2.1"
 
-nero-extensions = { git = "https://github.com/nero-app/libnero.git", rev = "6ecb5d6" }
-nero-media-proxy = { git = "https://github.com/nero-app/libnero.git", rev = "6ecb5d6", features = [
+nero-extensions = { git = "https://github.com/nero-app/libnero.git", rev = "b385af8" }
+nero-media-proxy = { git = "https://github.com/nero-app/libnero.git", rev = "b385af8", features = [
     "torrent-librqbit",
 ] }
 anifile = { git = "https://github.com/dacchidocchi/anifile.git", rev = "7718545" }
@@ -40,9 +40,6 @@ async-trait = "0.1.92"
 axum = "0.8.9"
 blake3 = "1.8.7"
 dirs = "6.0.0"
-infer = "0.22.0"
-mime = "0.3.17"
-mime_guess = "2.0.5"
 open = "5.4.2"
 percent-encoding = "2.3.2"
 reqwest = "0.12.28"
