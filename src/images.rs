@@ -22,10 +22,12 @@ struct DiskCache {
 
 impl DiskCache {
     async fn new(cache_dir: PathBuf, max_bytes: Option<u64>) -> Result<Self> {
-        let store = tokio::task::spawn_blocking(move || FileStore::new(cache_dir, max_bytes))
-            .await
-            .map_err(|error| Error::task("open image cache", error))?
-            .map_err(|error| Error::storage("open image cache", error))?;
+        let store = tokio::task::spawn_blocking(move || {
+            FileStore::new(cache_dir, max_bytes).map(FileStore::with_eviction)
+        })
+        .await
+        .map_err(|error| Error::task("open image cache", error))?
+        .map_err(|error| Error::storage("open image cache", error))?;
 
         Ok(Self {
             store: Arc::new(store),

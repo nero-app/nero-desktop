@@ -21,6 +21,7 @@ pub struct FileStore {
     file_locks: Mutex<HashMap<PathBuf, FileLock>>,
     size_bytes: Mutex<u64>,
     max_bytes: Mutex<Option<u64>>,
+    evict_on_full: bool,
 }
 
 impl FileStore {
@@ -33,7 +34,13 @@ impl FileStore {
             file_locks: Mutex::new(HashMap::new()),
             size_bytes: Mutex::new(initial),
             max_bytes: Mutex::new(max_bytes),
+            evict_on_full: false,
         })
+    }
+
+    pub fn with_eviction(mut self) -> Self {
+        self.evict_on_full = true;
+        self
     }
 
     pub fn set_max_bytes(&self, max_bytes: Option<u64>) {
@@ -114,15 +121,20 @@ impl FileStore {
         let new_bytes = buf.len() as u64;
 
         let mut sz = self.size_bytes.lock().unwrap();
-        let projected = sz.saturating_sub(old_bytes) + new_bytes;
-        if self
-            .max_bytes
-            .lock()
-            .unwrap()
-            .is_some_and(|max| projected > max)
-        {
-            return Err(Error::StorageLimitExceeded);
+        let max_bytes = *self.max_bytes.lock().unwrap();
+        let mut base = sz.saturating_sub(old_bytes);
+        if let Some(max) = max_bytes {
+            if base + new_bytes > max {
+                if !self.evict_on_full || new_bytes > max {
+                    return Err(Error::StorageLimitExceeded);
+                }
+                self.evict_to_fit(&mut base, new_bytes, max, &path);
+                if base + new_bytes > max {
+                    return Err(Error::StorageLimitExceeded);
+                }
+            }
         }
+        let projected = base + new_bytes;
 
         let parent = path.parent().unwrap();
         fs::create_dir_all(parent)?;
@@ -241,6 +253,61 @@ impl FileStore {
 
         Ok((page, next_cursor))
     }
+
+    fn evict_to_fit(&self, current_size: &mut u64, needed: u64, max: u64, skip: &Path) {
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+
+        let mut candidates: Vec<(bool, SystemTime, u64, PathBuf)> = Vec::new();
+        let mut stack = vec![self.root.clone()];
+
+        while let Some(dir) = stack.pop() {
+            let Ok(rd) = fs::read_dir(&dir) else { continue };
+            for entry in rd.flatten() {
+                let path = entry.path();
+                if path == skip {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else { continue };
+                if meta.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if entry.file_name().to_string_lossy().ends_with("~tmp") {
+                    continue;
+                }
+                let expired = is_file_expired(&path, now_ms);
+                let modified = meta.modified().unwrap_or(UNIX_EPOCH);
+                candidates.push((!expired, modified, meta.len(), path));
+            }
+        }
+
+        // Expired entries first (false < true), then oldest modified first
+        candidates.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+
+        for (_, _, len, path) in candidates {
+            if *current_size + needed <= max {
+                break;
+            }
+            if fs::remove_file(&path).is_ok() {
+                *current_size = current_size.saturating_sub(len);
+            }
+        }
+    }
+}
+
+fn is_file_expired(path: &Path, now_ms: u64) -> bool {
+    let Ok(mut file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut header = [0u8; entry::EXPIRY_LEN];
+    if file.read_exact(&mut header).is_err() {
+        return false;
+    }
+    let expiry_ms = u64::from_le_bytes(header);
+    expiry_ms != 0 && expiry_ms <= now_ms
 }
 
 fn read_unexpired_key(path: &Path, now_ms: u64) -> Result<Option<String>, Error> {
