@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf};
 
+use crate::extensions::CacheLimit;
 use crate::i18n::Language;
+
+const DEFAULT_IMAGE_CACHE_MB: u64 = 256;
 
 #[derive(Debug, Clone)]
 pub enum PreferenceAction {
@@ -8,13 +11,26 @@ pub enum PreferenceAction {
     PlayerPath(PathBuf),
     TorrentEnabled(bool),
     TorrentOutputFolder(Option<PathBuf>),
+    ImageCacheLimit(Option<CacheLimit>),
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Preferences {
     language: Language,
     player_path: Option<PathBuf>,
     media_proxy: MediaProxyPreferences,
+    image_cache_limit: Option<CacheLimit>,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            language: Language::default(),
+            player_path: None,
+            media_proxy: MediaProxyPreferences::default(),
+            image_cache_limit: Some(CacheLimit::from_megabytes(DEFAULT_IMAGE_CACHE_MB)),
+        }
+    }
 }
 
 impl Preferences {
@@ -28,6 +44,10 @@ impl Preferences {
 
     pub fn media_proxy(&self) -> &MediaProxyPreferences {
         &self.media_proxy
+    }
+
+    pub fn image_cache_limit(&self) -> Option<CacheLimit> {
+        self.image_cache_limit
     }
 
     pub fn update(&mut self, action: PreferenceAction) -> Option<Language> {
@@ -46,6 +66,10 @@ impl Preferences {
             }
             PreferenceAction::TorrentOutputFolder(folder) => {
                 self.media_proxy.torrent_output_folder = folder;
+                None
+            }
+            PreferenceAction::ImageCacheLimit(limit) => {
+                self.image_cache_limit = limit;
                 None
             }
         }

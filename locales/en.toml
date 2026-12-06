@@ -97,6 +97,11 @@ title = "Log Console"
 description = "Open a separate window to inspect live logs"
 open = "Open Console"
 
+[settings.app.cache]
+title = "Cache"
+description = "Maximum disk space for cached data"
+clear = "Clear Cache"
+
 [logs]
 title = "Nero Logs"
 filter_placeholder = "Filter by target or message..."

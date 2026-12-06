@@ -20,7 +20,7 @@ pub struct FileStore {
     root: PathBuf,
     file_locks: Mutex<HashMap<PathBuf, FileLock>>,
     size_bytes: Mutex<u64>,
-    max_bytes: Option<u64>,
+    max_bytes: Mutex<Option<u64>>,
 }
 
 impl FileStore {
@@ -32,8 +32,12 @@ impl FileStore {
             root,
             file_locks: Mutex::new(HashMap::new()),
             size_bytes: Mutex::new(initial),
-            max_bytes,
+            max_bytes: Mutex::new(max_bytes),
         })
+    }
+
+    pub fn set_max_bytes(&self, max_bytes: Option<u64>) {
+        *self.max_bytes.lock().unwrap() = max_bytes;
     }
 
     fn scan_bytes(root: PathBuf) -> u64 {
@@ -111,7 +115,12 @@ impl FileStore {
 
         let mut sz = self.size_bytes.lock().unwrap();
         let projected = sz.saturating_sub(old_bytes) + new_bytes;
-        if self.max_bytes.is_some_and(|max| projected > max) {
+        if self
+            .max_bytes
+            .lock()
+            .unwrap()
+            .is_some_and(|max| projected > max)
+        {
             return Err(Error::StorageLimitExceeded);
         }
 

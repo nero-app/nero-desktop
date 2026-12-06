@@ -1,13 +1,14 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
-use iced::widget::{button, column, container, pick_list, row, text, toggler};
+use iced::widget::{button, column, container, pick_list, row, text, text_input, toggler};
 use iced::{Center, Element, Fill, Task};
 use rust_i18n::t;
 
 use crate::components::divider;
 use crate::components::styles;
 use crate::components::typography::{self, TextExt};
+use crate::extensions::CacheLimit;
 use crate::i18n::Language;
 use crate::media::default_torrent_dir;
 use crate::picker;
@@ -25,6 +26,8 @@ pub enum Message {
     PickOutputFolder,
     OutputFolderPicked(Option<PathBuf>),
     ResetOutputFolder,
+    ImageCacheLimitChanged(u64),
+    ClearImageCache,
     OpenConsole,
 }
 
@@ -51,6 +54,10 @@ pub fn update(message: Message) -> Action<Message> {
         Message::ResetOutputFolder => Action::emit(super::Output::Preference(
             PreferenceAction::TorrentOutputFolder(None),
         )),
+        Message::ImageCacheLimitChanged(mb) => Action::emit(super::Output::Preference(
+            PreferenceAction::ImageCacheLimit((mb > 0).then(|| CacheLimit::from_megabytes(mb))),
+        )),
+        Message::ClearImageCache => Action::emit(super::Output::ClearImageCache),
         Message::OpenConsole => Action::emit(super::Output::OpenLogs),
     }
 }
@@ -59,6 +66,7 @@ pub fn view<'a>(
     language: Language,
     player_path: Option<&'a Path>,
     media_proxy: &'a MediaProxyPreferences,
+    image_cache_limit: Option<CacheLimit>,
 ) -> Element<'a, Message> {
     column![
         language_setting(language),
@@ -67,9 +75,65 @@ pub fn view<'a>(
         divider(),
         torrents(media_proxy),
         divider(),
+        image_cache(image_cache_limit),
+        divider(),
         console(),
     ]
     .spacing(16)
+    .into()
+}
+
+fn image_cache<'a>(limit: Option<CacheLimit>) -> Element<'a, Message> {
+    let mb = limit.map_or(0, CacheLimit::megabytes);
+    let hint = match limit {
+        Some(limit) => text(limit.to_string()).hint(),
+        None => text(t!(
+            "settings.extensions.options.max_cache_size_hint",
+            max = CacheLimit::MAX
+        ))
+        .hint(),
+    };
+
+    let size_input = text_input("", mb.to_string())
+        .on_input(move |value| {
+            let parsed = if value.is_empty() {
+                0
+            } else {
+                value
+                    .parse()
+                    .ok()
+                    .filter(|v| *v <= CacheLimit::MAX.megabytes())
+                    .unwrap_or(mb)
+            };
+            Message::ImageCacheLimitChanged(parsed)
+        })
+        .size(typography::LABEL)
+        .padding([8, 12])
+        .width(120)
+        .style(styles::text_field);
+
+    let clear = button(text(t!("settings.app.cache.clear")).label())
+        .on_press(Message::ClearImageCache)
+        .style(styles::outline_button);
+
+    column![
+        row![
+            column![
+                text(t!("settings.app.cache.title")).section(),
+                text(t!("settings.app.cache.description"))
+                    .label()
+                    .color(PALETTE.text_muted),
+            ]
+            .spacing(4)
+            .width(Fill),
+            size_input,
+            clear,
+        ]
+        .align_y(Center)
+        .spacing(12),
+        hint,
+    ]
+    .spacing(6)
     .into()
 }
 

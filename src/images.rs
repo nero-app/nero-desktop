@@ -21,8 +21,8 @@ struct DiskCache {
 }
 
 impl DiskCache {
-    async fn new(cache_dir: PathBuf) -> Result<Self> {
-        let store = tokio::task::spawn_blocking(move || FileStore::new(cache_dir, None))
+    async fn new(cache_dir: PathBuf, max_bytes: Option<u64>) -> Result<Self> {
+        let store = tokio::task::spawn_blocking(move || FileStore::new(cache_dir, max_bytes))
             .await
             .map_err(|error| Error::task("open image cache", error))?
             .map_err(|error| Error::storage("open image cache", error))?;
@@ -30,6 +30,18 @@ impl DiskCache {
         Ok(Self {
             store: Arc::new(store),
         })
+    }
+
+    fn set_max_bytes(&self, max_bytes: Option<u64>) {
+        self.store.set_max_bytes(max_bytes);
+    }
+
+    async fn clear(&self) -> Result<()> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || store.clear())
+            .await
+            .map_err(|error| Error::task("clear image cache", error))?
+            .map_err(|error| Error::storage("clear image cache", error))
     }
 
     async fn get(&self, hash: Hash) -> Option<Vec<u8>> {
@@ -80,12 +92,25 @@ enum Entry {
 }
 
 impl Images {
-    pub async fn new(client: Client, cache_dir: PathBuf) -> Result<Self> {
+    pub async fn new(client: Client, cache_dir: PathBuf, max_bytes: Option<u64>) -> Result<Self> {
         Ok(Self {
             client,
-            cache: DiskCache::new(cache_dir).await?,
+            cache: DiskCache::new(cache_dir, max_bytes).await?,
             entries: Arc::new(Mutex::new(HashMap::new())),
         })
+    }
+
+    pub fn set_max_cache_size(&self, max_bytes: Option<u64>) {
+        self.cache.set_max_bytes(max_bytes);
+    }
+
+    pub async fn clear_cache(&self) -> Result<()> {
+        self.cache.clear().await?;
+        self.entries
+            .lock()
+            .expect("image cache lock poisoned")
+            .clear();
+        Ok(())
     }
 
     pub fn load<Message>(&self, resource: MediaResource, loaded: Message) -> Task<Message>

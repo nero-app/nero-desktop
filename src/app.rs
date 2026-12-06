@@ -12,7 +12,7 @@ use url::Url;
 use crate::components::layout::main_layout;
 use crate::components::typography::TextExt;
 use crate::error::{Error, Result};
-use crate::extensions::{default_cache_dir, Registry};
+use crate::extensions::{default_cache_dir, CacheLimit, Registry};
 use crate::i18n;
 use crate::images::Images;
 use crate::interactions;
@@ -48,6 +48,7 @@ pub struct Boot {
 impl Boot {
     async fn new(
         preferences: MediaProxyPreferences,
+        image_cache_bytes: Option<u64>,
         interaction_transport: Arc<interactions::Transport>,
     ) -> Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -69,7 +70,12 @@ impl Boot {
         let server = Server::new(listener).extend(media.proxy().router());
 
         let extensions = Arc::new(Registry::new(interaction_transport));
-        let images = Images::new(http_client.clone(), default_cache_dir().join("images")).await?;
+        let images = Images::new(
+            http_client.clone(),
+            default_cache_dir().join("images"),
+            image_cache_bytes,
+        )
+        .await?;
 
         tokio::spawn(async move {
             if let Err(error) = server.run().await {
@@ -100,6 +106,7 @@ pub struct State {
 pub enum Message {
     Booted(Result<Boot>),
     MediaConfigured(Result<PreferenceAction>),
+    ImageCacheCleared(Result<()>),
     CallbackReceived(String),
     WindowClosed(window::Id),
     Interaction(interactions::Message),
@@ -141,6 +148,7 @@ impl State {
         let (main_window, open_main) = window::open(main_window_settings());
         let preferences = Preferences::default();
         let media_preferences = preferences.media_proxy().clone();
+        let image_cache_bytes = preferences.image_cache_limit().map(CacheLimit::bytes);
         let (interactions, interaction_transport) = interactions::InteractionState::new();
         let logs = logs::Logs::new(logs_handle);
         let state = Self {
@@ -155,7 +163,7 @@ impl State {
         };
 
         let boot = Task::perform(
-            Boot::new(media_preferences, interaction_transport),
+            Boot::new(media_preferences, image_cache_bytes, interaction_transport),
             Message::Booted,
         );
 
@@ -200,6 +208,11 @@ impl State {
                     }
                 }
 
+                return Task::none();
+            }
+            Message::ImageCacheCleared(Ok(())) => return Task::none(),
+            Message::ImageCacheCleared(Err(error)) => {
+                tracing::error!(%error, "failed to clear image cache");
                 return Task::none();
             }
             Message::WindowClosed(id) => {
@@ -290,6 +303,26 @@ impl State {
                 self.logs_window = Some(id);
                 self.logs.update(logs::Message::Refresh);
                 task.discard()
+            }
+            Action::Emit(settings::Output::ClearImageCache) => {
+                let Status::Ready(boot) = &self.status else {
+                    return Task::none();
+                };
+                let images = boot.images.clone();
+                Task::perform(
+                    async move { images.clear_cache().await },
+                    Message::ImageCacheCleared,
+                )
+            }
+            Action::Emit(settings::Output::Preference(PreferenceAction::ImageCacheLimit(
+                limit,
+            ))) => {
+                self.preferences
+                    .update(PreferenceAction::ImageCacheLimit(limit));
+                if let Status::Ready(boot) = &self.status {
+                    boot.images.set_max_cache_size(limit.map(CacheLimit::bytes));
+                }
+                Task::none()
             }
             Action::Emit(settings::Output::Preference(PreferenceAction::TorrentEnabled(
                 enabled,
@@ -424,6 +457,7 @@ impl State {
                         self.preferences.language(),
                         self.preferences.player_path(),
                         self.preferences.media_proxy(),
+                        self.preferences.image_cache_limit(),
                     )
                     .map(Message::Settings),
             },

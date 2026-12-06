@@ -11,7 +11,7 @@ use rust_i18n::t;
 use crate::components::layout::{scroll_padding, sidebar_layout, vertical_scroll};
 use crate::components::styles;
 use crate::components::typography::TextExt;
-use crate::extensions::Registry;
+use crate::extensions::{CacheLimit, Registry};
 use crate::i18n::Language;
 use crate::preferences::{MediaProxyPreferences, PreferenceAction};
 use crate::screens::SettingsTab;
@@ -19,6 +19,7 @@ use crate::screens::SettingsTab;
 pub enum Output {
     Preference(PreferenceAction),
     OpenLogs,
+    ClearImageCache,
 }
 
 enum Section {
@@ -100,9 +101,10 @@ impl Settings {
         language: Language,
         player_path: Option<&'a Path>,
         media_proxy: &'a MediaProxyPreferences,
+        image_cache_limit: Option<CacheLimit>,
     ) -> Element<'a, Message> {
         sidebar_layout(
-            self.content(language, player_path, media_proxy),
+            self.content(language, player_path, media_proxy, image_cache_limit),
             self.sidebar(),
         )
         .into()
@@ -126,11 +128,14 @@ impl Settings {
         language: Language,
         player_path: Option<&'a Path>,
         media_proxy: &'a MediaProxyPreferences,
+        image_cache_limit: Option<CacheLimit>,
     ) -> Element<'a, Message> {
         let (title, description) = self.section.heading();
 
         let body = match &self.section {
-            Section::App => app::view(language, player_path, media_proxy).map(Message::App),
+            Section::App => {
+                app::view(language, player_path, media_proxy, image_cache_limit).map(Message::App)
+            }
             Section::Extensions(section) => section.view().map(Message::Extensions),
         };
 
