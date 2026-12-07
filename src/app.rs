@@ -12,14 +12,16 @@ use url::Url;
 use crate::components::layout::main_layout;
 use crate::components::typography::TextExt;
 use crate::error::{Error, Result};
-use crate::extensions::{default_cache_dir, CacheLimit, Registry};
+use crate::extensions::{default_cache_dir, CacheLimit, ExtensionSource, Registry};
 use crate::i18n;
 use crate::images::Images;
 use crate::interactions;
 use crate::logs::LogHandle;
 use crate::media::Media;
 use crate::player::Playback;
-use crate::preferences::{MediaProxyPreferences, PreferenceAction, Preferences};
+use crate::preferences::{
+    ExtensionPreference, MediaProxyPreferences, PreferenceAction, Preferences,
+};
 use crate::screens::{home, logs, search, series, settings, tracker, Action, Route, SettingsTab};
 use crate::server::Server;
 use crate::widgets::toolbar::{self, Link};
@@ -49,6 +51,7 @@ impl Boot {
     async fn new(
         preferences: MediaProxyPreferences,
         image_cache_bytes: Option<u64>,
+        saved_extensions: Vec<ExtensionPreference>,
         interaction_transport: Arc<interactions::Transport>,
     ) -> Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -70,6 +73,45 @@ impl Boot {
         let server = Server::new(listener).extend(media.proxy().router());
 
         let extensions = Arc::new(Registry::new(interaction_transport));
+        for entry in saved_extensions {
+            let bytes = match &entry.source {
+                ExtensionSource::File(path) => match tokio::fs::read(path).await {
+                    Ok(bytes) => Arc::from(bytes),
+                    Err(error) => {
+                        tracing::warn!(%error, path = %path.display(), "failed to read saved extension");
+                        continue;
+                    }
+                },
+                ExtensionSource::Url(url) => {
+                    match http_client.get(url.clone()).send().await {
+                        Ok(response) => match response.error_for_status() {
+                            Ok(response) => match response.bytes().await {
+                                Ok(bytes) => Arc::from(bytes.as_ref()),
+                                Err(error) => {
+                                    tracing::warn!(%error, %url, "failed to read saved extension download");
+                                    continue;
+                                }
+                            },
+                            Err(error) => {
+                                tracing::warn!(%error, %url, "failed to download saved extension");
+                                continue;
+                            }
+                        },
+                        Err(error) => {
+                            tracing::warn!(%error, %url, "failed to download saved extension");
+                            continue;
+                        }
+                    }
+                }
+            };
+
+            if let Err(error) = extensions
+                .add(entry.source.clone(), bytes, entry.options)
+                .await
+            {
+                tracing::warn!(%error, source = %entry.source, "failed to load saved extension");
+            }
+        }
         let images = Images::new(
             http_client.clone(),
             default_cache_dir().join("images"),
@@ -146,9 +188,10 @@ fn logs_window_settings() -> window::Settings {
 impl State {
     pub fn new(logs_handle: LogHandle) -> (Self, Task<Message>) {
         let (main_window, open_main) = window::open(main_window_settings());
-        let preferences = Preferences::default();
+        let preferences = Preferences::load();
         let media_preferences = preferences.media_proxy().clone();
         let image_cache_bytes = preferences.image_cache_limit().map(CacheLimit::bytes);
+        let saved_extensions = preferences.extensions().to_vec();
         let (interactions, interaction_transport) = interactions::InteractionState::new();
         let logs = logs::Logs::new(logs_handle);
         let state = Self {
@@ -163,7 +206,12 @@ impl State {
         };
 
         let boot = Task::perform(
-            Boot::new(media_preferences, image_cache_bytes, interaction_transport),
+            Boot::new(
+                media_preferences,
+                image_cache_bytes,
+                saved_extensions,
+                interaction_transport,
+            ),
             Message::Booted,
         );
 
@@ -195,6 +243,7 @@ impl State {
             }
             Message::MediaConfigured(Ok(action)) => {
                 self.preferences.update(action);
+                self.preferences.save();
                 return Task::none();
             }
             Message::MediaConfigured(Err(error)) => {
@@ -362,10 +411,25 @@ impl State {
                     Message::MediaConfigured,
                 )
             }
+            Action::Emit(settings::Output::ExtensionsChanged) => {
+                if let Status::Ready(boot) = &self.status {
+                    let extensions = boot
+                        .extensions
+                        .values()
+                        .iter()
+                        .map(ExtensionPreference::from)
+                        .collect();
+                    self.preferences.set_extensions(extensions);
+                    self.preferences.save();
+                }
+
+                Task::none()
+            }
             Action::Emit(settings::Output::Preference(action)) => {
                 if let Some(language) = self.preferences.update(action) {
                     i18n::set_language(language);
                 }
+                self.preferences.save();
 
                 Task::none()
             }

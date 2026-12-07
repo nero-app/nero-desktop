@@ -198,7 +198,7 @@ impl Extensions {
             }
             Message::LoadFinished(Ok(())) => {
                 self.dialog = Dialog::None;
-                Action::None
+                Action::Emit(super::Output::ExtensionsChanged)
             }
             Message::LoadFinished(Err(error)) => {
                 if let Dialog::Load(form) = &mut self.dialog {
@@ -228,8 +228,9 @@ impl Extensions {
             Message::Unload(id) => {
                 if self.registry.remove(&id).is_none() {
                     tracing::warn!(%id, "asked to unload an extension that is not loaded");
+                    return Action::None;
                 }
-                Action::None
+                Action::Emit(super::Output::ExtensionsChanged)
             }
             Message::CloseDialog => {
                 self.dialog = Dialog::None;

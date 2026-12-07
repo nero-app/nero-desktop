@@ -18,6 +18,7 @@ use crate::screens::SettingsTab;
 
 pub enum Output {
     Preference(PreferenceAction),
+    ExtensionsChanged,
     OpenLogs,
     ClearImageCache,
 }
