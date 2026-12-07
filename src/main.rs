@@ -26,6 +26,7 @@ use crate::app::State;
 i18n!("locales", fallback = "en");
 
 fn main() -> iced::Result {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let logs = logs::init();
 
     let app = iced::daemon(move || State::new(logs.clone()), State::update, State::view)

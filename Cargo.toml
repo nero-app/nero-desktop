@@ -28,8 +28,8 @@ iced = { git = "https://github.com/iced-rs/iced.git", rev = "3de4514", features 
 ] }
 rust-i18n = "4.2.1"
 
-nero-extensions = { git = "https://github.com/nero-app/libnero.git", rev = "59c942c" }
-nero-media-proxy = { git = "https://github.com/nero-app/libnero.git", rev = "59c942c", features = [
+nero-extensions = { git = "https://github.com/nero-app/libnero.git", rev = "b092fcc" }
+nero-media-proxy = { git = "https://github.com/nero-app/libnero.git", rev = "b092fcc", features = [
     "torrent-librqbit",
 ] }
 anifile = { git = "https://github.com/dacchidocchi/anifile.git", rev = "7718545" }
@@ -44,7 +44,17 @@ open = "5.4.2"
 percent-encoding = "2.3.2"
 reqwest = "0.13.5"
 rfd = "0.18.0"
-tokio = { version = "1.53.1", features = ["fs", "net", "process", "rt", "sync", "time"] }
+rustls = { version = "0.23.48", default-features = false, features = [
+    "aws-lc-rs",
+] }
+tokio = { version = "1.53.1", features = [
+    "fs",
+    "net",
+    "process",
+    "rt",
+    "sync",
+    "time",
+] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2.5.8"
