@@ -28,8 +28,8 @@ iced = { git = "https://github.com/iced-rs/iced.git", rev = "3de4514", features 
 ] }
 rust-i18n = "4.2.1"
 
-nero-extensions = { git = "https://github.com/nero-app/libnero.git", rev = "b092fcc" }
-nero-media-proxy = { git = "https://github.com/nero-app/libnero.git", rev = "b092fcc", features = [
+nero-extensions = { git = "https://github.com/nero-app/libnero.git", rev = "f7dae25" }
+nero-media-proxy = { git = "https://github.com/nero-app/libnero.git", rev = "f7dae25", features = [
     "torrent-librqbit",
 ] }
 anifile = { git = "https://github.com/dacchidocchi/anifile.git", rev = "7718545" }
@@ -60,6 +60,9 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 toml = "1.1.6"
 url = "2.5.8"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+tray-icon = "0.28.0"
 
 [build-dependencies]
 iced_lucide = { git = "https://github.com/A-Disruption/iced_lucide", rev = "d7b13e4" }

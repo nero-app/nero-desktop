@@ -17,13 +17,14 @@ use crate::i18n;
 use crate::images::Images;
 use crate::interactions;
 use crate::logs::LogHandle;
-use crate::media::Media;
+use crate::media::{Media, PlaybackStats};
 use crate::player::Playback;
 use crate::preferences::{
     ExtensionPreference, MediaProxyPreferences, PreferenceAction, Preferences,
 };
 use crate::screens::{home, logs, search, series, settings, tracker, Action, Route, SettingsTab};
 use crate::server::Server;
+use crate::tray::PlaybackTray;
 use crate::widgets::toolbar::{self, Link};
 
 enum Screen {
@@ -82,18 +83,12 @@ impl Boot {
                         continue;
                     }
                 },
-                ExtensionSource::Url(url) => {
-                    match http_client.get(url.clone()).send().await {
-                        Ok(response) => match response.error_for_status() {
-                            Ok(response) => match response.bytes().await {
-                                Ok(bytes) => Arc::from(bytes.as_ref()),
-                                Err(error) => {
-                                    tracing::warn!(%error, %url, "failed to read saved extension download");
-                                    continue;
-                                }
-                            },
+                ExtensionSource::Url(url) => match http_client.get(url.clone()).send().await {
+                    Ok(response) => match response.error_for_status() {
+                        Ok(response) => match response.bytes().await {
+                            Ok(bytes) => Arc::from(bytes.as_ref()),
                             Err(error) => {
-                                tracing::warn!(%error, %url, "failed to download saved extension");
+                                tracing::warn!(%error, %url, "failed to read saved extension download");
                                 continue;
                             }
                         },
@@ -101,8 +96,12 @@ impl Boot {
                             tracing::warn!(%error, %url, "failed to download saved extension");
                             continue;
                         }
+                    },
+                    Err(error) => {
+                        tracing::warn!(%error, %url, "failed to download saved extension");
+                        continue;
                     }
-                }
+                },
             };
 
             if let Err(error) = extensions
@@ -143,11 +142,15 @@ pub struct State {
     preferences: Preferences,
     search_query: String,
     interactions: interactions::InteractionState,
+    tray: Option<PlaybackTray>,
 }
 
 pub enum Message {
     Booted(Result<Boot>),
     MediaConfigured(Result<PreferenceAction>),
+    PollPlaybackStats,
+    PlaybackStats(Option<PlaybackStats>),
+    PlaybackStopped,
     ImageCacheCleared(Result<()>),
     CallbackReceived(String),
     WindowClosed(window::Id),
@@ -203,6 +206,7 @@ impl State {
             preferences,
             search_query: String::new(),
             interactions,
+            tray: None,
         };
 
         let boot = Task::perform(
@@ -248,6 +252,34 @@ impl State {
             }
             Message::MediaConfigured(Err(error)) => {
                 tracing::error!(%error, "failed to update media settings");
+                return Task::none();
+            }
+            Message::PollPlaybackStats => {
+                if let Status::Ready(boot) = &self.status {
+                    if self.tray.as_ref().is_some_and(PlaybackTray::poll_stop) {
+                        self.tray = None;
+                        let playback = boot.playback.clone();
+                        return Task::perform(async move { playback.stop().await }, |()| {
+                            Message::PlaybackStopped
+                        });
+                    }
+                    let media = boot.media.clone();
+                    return Task::perform(
+                        async move { media.playback_stats().await },
+                        Message::PlaybackStats,
+                    );
+                }
+                return Task::none();
+            }
+            Message::PlaybackStats(Some(playback)) => {
+                match &mut self.tray {
+                    Some(tray) => tray.update(&playback.title, &playback.stats),
+                    None => self.tray = PlaybackTray::new(&playback.title, &playback.stats),
+                }
+                return Task::none();
+            }
+            Message::PlaybackStats(None) | Message::PlaybackStopped => {
+                self.tray = None;
                 return Task::none();
             }
             Message::CallbackReceived(uri) => {
@@ -487,6 +519,11 @@ impl State {
         } else {
             Subscription::none()
         };
+        let stats_poll = if matches!(self.status, Status::Ready(_)) {
+            iced::time::every(Duration::from_secs(1)).map(|_| Message::PollPlaybackStats)
+        } else {
+            Subscription::none()
+        };
 
         Subscription::batch([
             window::close_events().map(Message::WindowClosed),
@@ -494,6 +531,7 @@ impl State {
             self.interactions.subscription().map(Message::Interaction),
             screen,
             logs_poll,
+            stats_poll,
         ])
     }
 

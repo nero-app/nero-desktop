@@ -62,6 +62,15 @@ impl Playback {
 
         Ok(())
     }
+
+    pub async fn stop(&self) {
+        if let Ok(mut current) = self.player.current.lock() {
+            if let Some(cancel) = current.take() {
+                let _ = cancel.send(());
+            }
+        }
+        self.media.unregister_playback().await;
+    }
 }
 
 #[derive(Default)]

@@ -6,6 +6,7 @@ use axum::body::Body;
 use axum::http::{Request, Response};
 use librqbit::{DhtSessionConfig, Session, SessionOptions};
 use nero_media_proxy::resources::{MediaReference, Resource};
+use nero_media_proxy::stats::{MediaStats, TorrentStats};
 use nero_media_proxy::torrent::librqbit::RqbitTorrentBackend;
 use nero_media_proxy::torrent::{
     AddTorrentOptions, Torrent, TorrentBackend, TorrentFile, TorrentSource,
@@ -35,9 +36,16 @@ struct DynamicTorrentBackend {
     runtime: RwLock<Option<TorrentRuntime>>,
 }
 
+#[derive(Debug, Clone)]
+pub struct PlaybackStats {
+    pub title: String,
+    pub stats: MediaStats,
+}
+
 #[derive(Default)]
 struct Configuration {
     playback_is_torrent: bool,
+    playback_title: Option<String>,
 }
 
 impl DynamicTorrentBackend {
@@ -91,6 +99,10 @@ impl TorrentBackend for DynamicTorrentBackend {
 
     async fn cancel_torrent(&self, torrent: &str) -> AnyResult<()> {
         self.backend().await?.cancel_torrent(torrent).await
+    }
+
+    async fn stats(&self, torrent_id: &str) -> AnyResult<Option<TorrentStats>> {
+        self.backend().await?.stats(torrent_id).await
     }
 }
 
@@ -146,9 +158,14 @@ impl Media {
             return Err(Error::TorrentDisabled);
         }
 
+        let title = format!(
+            "{} · Ep. {}",
+            resolver.series.titles.canonical, resolver.episode_number
+        );
         self.resolver.set(Arc::new(resolver)).await;
         let reference = self.proxy.register("playback", resource).await;
         configuration.playback_is_torrent = is_torrent;
+        configuration.playback_title = Some(title);
 
         Ok(reference)
     }
@@ -156,7 +173,14 @@ impl Media {
     pub async fn unregister_playback(&self) {
         let mut configuration = self.configuration.lock().await;
         configuration.playback_is_torrent = false;
+        configuration.playback_title = None;
         self.proxy.unregister("playback").await;
+    }
+
+    pub async fn playback_stats(&self) -> Option<PlaybackStats> {
+        let stats = self.proxy.stats("playback").await?;
+        let title = self.configuration.lock().await.playback_title.clone()?;
+        Some(PlaybackStats { title, stats })
     }
 
     pub async fn configure(
