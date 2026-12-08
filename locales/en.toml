@@ -98,6 +98,8 @@ selection_season = "Season Playlist"
 selection_all = "All Files"
 on_demand_label = "Download on Demand"
 on_demand_description = "Download only the episode being played instead of all selected files at once"
+delete_on_stop_label = "Delete Files on Stop"
+delete_on_stop_description = "Automatically remove downloaded torrent files when playback stops"
 
 [settings.app.console]
 title = "Log Console"

@@ -57,6 +57,7 @@ pub enum TorrentPreferenceAction {
     OutputFolder(Option<PathBuf>),
     Selection(TorrentSelection),
     OnDemand(bool),
+    DeleteOnStop(bool),
 }
 
 #[derive(Debug, Clone)]
@@ -65,6 +66,7 @@ pub struct TorrentPreferences {
     pub output_folder: Option<PathBuf>,
     pub selection: TorrentSelection,
     pub on_demand: bool,
+    pub delete_on_stop: bool,
 }
 
 impl Default for TorrentPreferences {
@@ -74,6 +76,7 @@ impl Default for TorrentPreferences {
             output_folder: None,
             selection: TorrentSelection::default(),
             on_demand: true,
+            delete_on_stop: true,
         }
     }
 }
@@ -85,6 +88,9 @@ impl TorrentPreferences {
             TorrentPreferenceAction::OutputFolder(folder) => self.output_folder = folder,
             TorrentPreferenceAction::Selection(selection) => self.selection = selection,
             TorrentPreferenceAction::OnDemand(on_demand) => self.on_demand = on_demand,
+            TorrentPreferenceAction::DeleteOnStop(delete_on_stop) => {
+                self.delete_on_stop = delete_on_stop;
+            }
         }
     }
 }
@@ -101,6 +107,10 @@ fn default_on_demand() -> bool {
     true
 }
 
+fn default_delete_on_stop() -> bool {
+    true
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct StoredTorrentPreferences {
     #[serde(default = "default_enabled", alias = "torrent_enabled")]
@@ -111,6 +121,8 @@ pub(super) struct StoredTorrentPreferences {
     selection: String,
     #[serde(default = "default_on_demand", alias = "torrent_on_demand")]
     on_demand: bool,
+    #[serde(default = "default_delete_on_stop")]
+    delete_on_stop: bool,
 }
 
 impl Default for StoredTorrentPreferences {
@@ -120,6 +132,7 @@ impl Default for StoredTorrentPreferences {
             output_folder: None,
             selection: default_selection(),
             on_demand: default_on_demand(),
+            delete_on_stop: default_delete_on_stop(),
         }
     }
 }
@@ -131,6 +144,7 @@ impl From<&TorrentPreferences> for StoredTorrentPreferences {
             output_folder: preferences.output_folder.clone(),
             selection: <&str>::from(preferences.selection).to_owned(),
             on_demand: preferences.on_demand,
+            delete_on_stop: preferences.delete_on_stop,
         }
     }
 }
@@ -142,6 +156,7 @@ impl From<StoredTorrentPreferences> for TorrentPreferences {
             output_folder: stored.output_folder,
             selection: stored.selection.parse().unwrap_or_default(),
             on_demand: stored.on_demand,
+            delete_on_stop: stored.delete_on_stop,
         }
     }
 }

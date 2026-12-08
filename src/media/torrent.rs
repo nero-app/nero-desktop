@@ -32,12 +32,19 @@ struct TorrentRuntime {
     backend: Arc<dyn TorrentBackend>,
 }
 
-#[derive(Default)]
 pub(super) struct DynamicTorrentBackend {
     runtime: RwLock<Option<TorrentRuntime>>,
+    settings: Arc<std::sync::RwLock<TorrentSettings>>,
 }
 
 impl DynamicTorrentBackend {
+    pub(super) fn new(settings: Arc<std::sync::RwLock<TorrentSettings>>) -> Self {
+        Self {
+            runtime: RwLock::new(None),
+            settings,
+        }
+    }
+
     async fn backend(&self) -> Result<Arc<dyn TorrentBackend>> {
         self.runtime
             .read()
@@ -129,7 +136,26 @@ impl TorrentBackend for DynamicTorrentBackend {
     }
 
     async fn cancel_torrent(&self, torrent: &str) -> Result<()> {
-        self.backend().await?.cancel_torrent(torrent).await
+        let delete_files = self
+            .settings
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .delete_on_stop;
+
+        if delete_files {
+            self.backend().await?.cancel_torrent(torrent).await
+        } else {
+            let session = self
+                .runtime
+                .read()
+                .await
+                .as_ref()
+                .map(|runtime| runtime.session.clone())
+                .ok_or_else(|| anyhow::anyhow!("torrent playback is disabled"))?;
+            let id = librqbit::api::TorrentIdOrHash::Id(torrent.parse()?);
+            session.delete(id, false).await?;
+            Ok(())
+        }
     }
 
     async fn stats(&self, torrent_id: &str) -> Result<Option<TorrentStats>> {
@@ -141,6 +167,7 @@ impl TorrentBackend for DynamicTorrentBackend {
 pub struct TorrentSettings {
     pub selection: TorrentSelection,
     pub on_demand: bool,
+    pub delete_on_stop: bool,
 }
 
 pub fn series_titles(titles: &Titles) -> impl Iterator<Item = &str> {
@@ -269,14 +296,14 @@ impl TorrentResolver {
 
 pub struct TorrentResolverHandle {
     inner: RwLock<Option<Arc<TorrentResolver>>>,
-    settings: std::sync::RwLock<TorrentSettings>,
+    settings: Arc<std::sync::RwLock<TorrentSettings>>,
 }
 
 impl TorrentResolverHandle {
-    pub fn new(settings: TorrentSettings) -> Self {
+    pub fn new(settings: Arc<std::sync::RwLock<TorrentSettings>>) -> Self {
         Self {
             inner: RwLock::new(None),
-            settings: std::sync::RwLock::new(settings),
+            settings,
         }
     }
 

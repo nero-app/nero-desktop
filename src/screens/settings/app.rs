@@ -24,6 +24,7 @@ pub enum TorrentMessage {
     Toggle(bool),
     SelectionChanged(TorrentSelection),
     ToggleOnDemand(bool),
+    ToggleDeleteOnStop(bool),
     PickOutputFolder,
     OutputFolderPicked(Option<PathBuf>),
     ResetOutputFolder,
@@ -69,6 +70,9 @@ fn update_torrent(message: TorrentMessage) -> Action<Message> {
         )),
         TorrentMessage::ToggleOnDemand(enabled) => Action::emit(super::Output::Preference(
             PreferenceAction::Torrent(TorrentPreferenceAction::OnDemand(enabled)),
+        )),
+        TorrentMessage::ToggleDeleteOnStop(enabled) => Action::emit(super::Output::Preference(
+            PreferenceAction::Torrent(TorrentPreferenceAction::DeleteOnStop(enabled)),
         )),
         TorrentMessage::PickOutputFolder => Action::run(Task::perform(picker::folder(), |folder| {
             Message::Torrent(TorrentMessage::OutputFolderPicked(folder))
@@ -256,10 +260,33 @@ fn torrents(preferences: &TorrentPreferences) -> Element<'_, Message> {
     let folder = preferences.enabled.then(|| output_folder(preferences));
     let selection = preferences.enabled.then(|| torrent_selection(preferences));
     let on_demand = preferences.enabled.then(|| on_demand_download(preferences));
+    let delete_on_stop = preferences
+        .enabled
+        .then(|| delete_on_stop_download(preferences));
 
-    column![header, selection, on_demand, folder]
+    column![header, selection, on_demand, delete_on_stop, folder]
         .spacing(16)
         .into()
+}
+
+fn delete_on_stop_download(preferences: &TorrentPreferences) -> Element<'_, Message> {
+    row![
+        column![
+            text(t!("settings.app.torrent.delete_on_stop_label")).heading(),
+            text(t!("settings.app.torrent.delete_on_stop_description"))
+                .label()
+                .color(PALETTE.text_muted),
+        ]
+        .spacing(4)
+        .width(Fill),
+        toggler(preferences.delete_on_stop)
+            .on_toggle(|enabled| Message::Torrent(TorrentMessage::ToggleDeleteOnStop(enabled)))
+            .size(24.0)
+            .style(styles::toggle),
+    ]
+    .align_y(Center)
+    .spacing(16)
+    .into()
 }
 
 fn on_demand_download(preferences: &TorrentPreferences) -> Element<'_, Message> {

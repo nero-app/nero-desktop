@@ -40,8 +40,9 @@ impl MediaProxy {
         torrent_output_dir: Option<PathBuf>,
         torrent_settings: TorrentSettings,
     ) -> Result<Self> {
-        let torrent_backend = Arc::new(DynamicTorrentBackend::default());
-        let resolver = Arc::new(TorrentResolverHandle::new(torrent_settings));
+        let settings = Arc::new(std::sync::RwLock::new(torrent_settings));
+        let torrent_backend = Arc::new(DynamicTorrentBackend::new(settings.clone()));
+        let resolver = Arc::new(TorrentResolverHandle::new(settings));
         let config = TorrentConfig {
             torrent_backend: torrent_backend.clone(),
             torrent_file_selector: Some(resolver.clone()),

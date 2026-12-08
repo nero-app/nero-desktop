@@ -72,6 +72,7 @@ impl Boot {
             TorrentSettings {
                 selection: torrent.selection,
                 on_demand: torrent.on_demand,
+                delete_on_stop: torrent.delete_on_stop,
             },
         )
         .await?;
@@ -158,6 +159,7 @@ pub enum Message {
     ImageCacheCleared(Result<()>),
     CallbackReceived(String),
     WindowClosed(window::Id),
+    Exit,
     Interaction(interactions::Message),
     Toolbar(toolbar::Message),
     Home(home::Message),
@@ -306,10 +308,18 @@ impl State {
                     return Task::none();
                 }
                 if id == self.main_window {
+                    if let Status::Ready(boot) = &self.status {
+                        let playback = boot.playback.clone();
+                        return Task::perform(
+                            async move { playback.stop().await },
+                            |()| Message::Exit,
+                        );
+                    }
                     return iced::exit();
                 }
                 return Task::none();
             }
+            Message::Exit => return iced::exit(),
             Message::Logs(message) => {
                 self.logs.update(message);
                 return Task::none();
@@ -477,6 +487,11 @@ impl State {
                             TorrentPreferenceAction::OnDemand(enabled) => {
                                 boot.media_proxy.update_torrent_settings(|settings| {
                                     settings.on_demand = *enabled;
+                                });
+                            }
+                            TorrentPreferenceAction::DeleteOnStop(enabled) => {
+                                boot.media_proxy.update_torrent_settings(|settings| {
+                                    settings.delete_on_stop = *enabled;
                                 });
                             }
                             TorrentPreferenceAction::Enabled(_)
