@@ -18,6 +18,7 @@ series = "Series"
 extensions = "Extensions"
 settings = "Settings"
 app = "App"
+torrents = "Torrents"
 
 [media]
 episodes = "Episodes"

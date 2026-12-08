@@ -612,7 +612,7 @@ impl State {
                 Screen::Search(_) | Screen::Series(_) => None,
                 Screen::Tracker(_) => Some(Link::Tracker),
                 Screen::Settings(screen) => Some(match screen.tab() {
-                    SettingsTab::App => Link::Settings,
+                    SettingsTab::App | SettingsTab::Torrents => Link::Settings,
                     SettingsTab::Extensions => Link::Extensions,
                 }),
             };

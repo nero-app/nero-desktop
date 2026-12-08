@@ -1,12 +1,12 @@
 mod app;
 mod extensions;
+mod torrents;
 
 use std::path::Path;
 use std::sync::Arc;
 
 use iced::widget::{button, column, scrollable, text};
 use iced::{padding, Element, Fill};
-use rust_i18n::t;
 
 use crate::components::layout::{scroll_padding, sidebar_layout, vertical_scroll};
 use crate::components::styles;
@@ -25,6 +25,7 @@ pub enum Output {
 
 enum Section {
     App,
+    Torrents,
     Extensions(Box<extensions::Extensions>),
 }
 
@@ -32,6 +33,7 @@ impl Section {
     fn new(extensions: Arc<Registry>, tab: SettingsTab) -> Self {
         match tab {
             SettingsTab::App => Section::App,
+            SettingsTab::Torrents => Section::Torrents,
             SettingsTab::Extensions => {
                 Section::Extensions(Box::new(extensions::Extensions::new(extensions)))
             }
@@ -41,17 +43,8 @@ impl Section {
     fn tab(&self) -> SettingsTab {
         match self {
             Section::App => SettingsTab::App,
+            Section::Torrents => SettingsTab::Torrents,
             Section::Extensions(_) => SettingsTab::Extensions,
-        }
-    }
-
-    fn heading(&self) -> (text::Fragment<'static>, text::Fragment<'static>) {
-        match self {
-            Section::App => (t!("settings.app.title"), t!("settings.app.subtitle")),
-            Section::Extensions(_) => (
-                t!("settings.extensions.title"),
-                t!("settings.extensions.subtitle"),
-            ),
         }
     }
 }
@@ -64,6 +57,7 @@ pub struct Settings {
 #[derive(Clone)]
 pub enum Message {
     App(app::Message),
+    Torrents(torrents::Message),
     Extensions(extensions::Message),
     TabSelected(SettingsTab),
 }
@@ -90,6 +84,9 @@ impl Settings {
 
         match (&mut self.section, message) {
             (Section::App, Message::App(message)) => app::update(message).map(Message::App),
+            (Section::Torrents, Message::Torrents(message)) => {
+                torrents::update(message).map(Message::Torrents)
+            }
             (Section::Extensions(section), Message::Extensions(message)) => {
                 section.update(message).map(Message::Extensions)
             }
@@ -131,21 +128,13 @@ impl Settings {
         torrent: &'a TorrentPreferences,
         image_cache_limit: Option<CacheLimit>,
     ) -> Element<'a, Message> {
-        let (title, description) = self.section.heading();
-
         let body = match &self.section {
-            Section::App => {
-                app::view(language, player_path, torrent, image_cache_limit).map(Message::App)
-            }
+            Section::App => app::view(language, player_path, image_cache_limit).map(Message::App),
+            Section::Torrents => torrents::view(torrent).map(Message::Torrents),
             Section::Extensions(section) => section.view().map(Message::Extensions),
         };
 
-        let content = column![
-            column![text(title).title(), text(description).label()],
-            body
-        ]
-        .spacing(32)
-        .padding(scroll_padding());
+        let content = column![body].padding(scroll_padding());
 
         scrollable(content)
             .direction(vertical_scroll())

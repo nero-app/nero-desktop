@@ -17,15 +17,21 @@ use crate::widgets::toolbar::Link;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
     App,
+    Torrents,
     Extensions,
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 2] = [SettingsTab::App, SettingsTab::Extensions];
+    pub const ALL: [SettingsTab; 3] = [
+        SettingsTab::App,
+        SettingsTab::Torrents,
+        SettingsTab::Extensions,
+    ];
 
     pub fn label(self) -> text::Fragment<'static> {
         match self {
             SettingsTab::App => t!("nav.app"),
+            SettingsTab::Torrents => t!("nav.torrents"),
             SettingsTab::Extensions => t!("nav.extensions"),
         }
     }
