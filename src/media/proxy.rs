@@ -20,8 +20,15 @@ pub struct PlaybackStats {
 }
 
 struct ActivePlayback {
+    resource_id: String,
     title: String,
     is_torrent: bool,
+}
+
+#[derive(Default)]
+struct PlaybackState {
+    next_id: u64,
+    active: Option<ActivePlayback>,
 }
 
 #[derive(Clone)]
@@ -30,7 +37,7 @@ pub struct MediaProxy {
     torrent_backend: Arc<DynamicTorrentBackend>,
     resolver: Arc<TorrentResolverHandle>,
     client: Client,
-    active_playback: Arc<Mutex<Option<ActivePlayback>>>,
+    playback: Arc<Mutex<PlaybackState>>,
 }
 
 impl MediaProxy {
@@ -52,7 +59,7 @@ impl MediaProxy {
             torrent_backend,
             resolver,
             client,
-            active_playback: Arc::new(Mutex::new(None)),
+            playback: Arc::new(Mutex::new(PlaybackState::default())),
         };
 
         proxy
@@ -75,33 +82,48 @@ impl MediaProxy {
         resource: Resource,
         resolver: TorrentResolver,
     ) -> Result<MediaReference> {
-        let mut active_playback = self.active_playback.lock().await;
+        let mut playback = self.playback.lock().await;
         let is_torrent = matches!(&resource, Resource::Torrent(_));
 
         if is_torrent && !self.torrent_backend.is_enabled().await {
             return Err(Error::TorrentDisabled);
         }
 
+        if let Some(previous) = playback.active.take() {
+            self.inner.unregister(&previous.resource_id).await;
+        }
+
+        playback.next_id += 1;
+        let resource_id = format!("playback-{}", playback.next_id);
         let title = format!(
             "{} · Ep. {}",
             resolver.series.titles.canonical, resolver.episode_number
         );
         self.resolver.set(Arc::new(resolver)).await;
-        let reference = self.inner.register("playback", resource).await;
-        *active_playback = Some(ActivePlayback { title, is_torrent });
+        let reference = self.inner.register(resource_id.clone(), resource).await;
+        playback.active = Some(ActivePlayback {
+            resource_id,
+            title,
+            is_torrent,
+        });
 
         Ok(reference)
     }
 
     pub async fn unregister_playback(&self) {
-        let mut active_playback = self.active_playback.lock().await;
-        *active_playback = None;
-        self.inner.unregister("playback").await;
+        let mut playback = self.playback.lock().await;
+        if let Some(active) = playback.active.take() {
+            self.inner.unregister(&active.resource_id).await;
+        }
     }
 
     pub async fn playback_stats(&self) -> Option<PlaybackStats> {
-        let stats = self.inner.stats("playback").await?;
-        let title = self.active_playback.lock().await.as_ref()?.title.clone();
+        let (resource_id, title) = {
+            let playback = self.playback.lock().await;
+            let active = playback.active.as_ref()?;
+            (active.resource_id.clone(), active.title.clone())
+        };
+        let stats = self.inner.stats(&resource_id).await?;
         Some(PlaybackStats { title, stats })
     }
 
@@ -110,7 +132,7 @@ impl MediaProxy {
         torrents_enabled: bool,
         torrent_output_dir: Option<PathBuf>,
     ) -> Result<()> {
-        let mut active_playback = self.active_playback.lock().await;
+        let mut playback = self.playback.lock().await;
 
         let changed = self
             .torrent_backend
@@ -118,12 +140,14 @@ impl MediaProxy {
             .await?;
 
         if changed
-            && active_playback
+            && playback
+                .active
                 .as_ref()
-                .is_some_and(|playback| playback.is_torrent)
+                .is_some_and(|active| active.is_torrent)
         {
-            *active_playback = None;
-            self.inner.unregister("playback").await;
+            if let Some(active) = playback.active.take() {
+                self.inner.unregister(&active.resource_id).await;
+            }
         }
 
         Ok(())
