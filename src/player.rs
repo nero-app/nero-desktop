@@ -17,15 +17,24 @@ pub struct Playback {
     player: Arc<Player>,
     media_proxy: MediaProxy,
     proxy_base: Url,
+    player_args: Arc<std::sync::RwLock<String>>,
 }
 
 impl Playback {
-    pub fn new(media_proxy: MediaProxy, proxy_base: Url) -> Self {
+    pub fn new(media_proxy: MediaProxy, proxy_base: Url, player_args: String) -> Self {
         Self {
             player: Arc::new(Player::default()),
             media_proxy,
             proxy_base,
+            player_args: Arc::new(std::sync::RwLock::new(player_args)),
         }
+    }
+
+    pub fn set_player_args(&self, args: String) {
+        *self
+            .player_args
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = args;
     }
 
     pub async fn play(
@@ -54,9 +63,15 @@ impl Playback {
             .resolve(&self.proxy_base)
             .map_err(|error| Error::Url(error.to_string()))?;
 
-        if let Err(error) = self
-            .player
-            .play(&player_path, url.as_str(), self.media_proxy.clone())
+        let args = self
+            .player_args
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+
+        if let Err(error) =
+            self.player
+                .play(&player_path, &args, url.as_str(), self.media_proxy.clone())
         {
             self.media_proxy.unregister_playback().await;
             return Err(error);
@@ -81,7 +96,7 @@ pub struct Player {
 }
 
 impl Player {
-    fn play(&self, player_path: &Path, url: &str, media_proxy: MediaProxy) -> Result<()> {
+    fn play(&self, player_path: &Path, args: &str, url: &str, media_proxy: MediaProxy) -> Result<()> {
         let mut current = self.current.lock().map_err(|_| Error::PlayerLockPoisoned)?;
 
         if let Some(cancel) = current.take() {
@@ -89,6 +104,7 @@ impl Player {
         }
 
         let mut child = Command::new(executable(player_path))
+            .args(args.split_whitespace())
             .arg(url)
             .spawn()
             .map_err(|error| Error::PlayerSpawn(error.to_string()))?;

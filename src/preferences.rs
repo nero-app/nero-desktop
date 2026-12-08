@@ -25,6 +25,7 @@ const PREFERENCES_FILE_NAME: &str = "preferences.toml";
 pub enum PreferenceAction {
     Language(Language),
     PlayerPath(PathBuf),
+    PlayerArgs(String),
     Torrent(TorrentPreferenceAction),
     ImageCacheLimit(Option<CacheLimit>),
 }
@@ -33,6 +34,7 @@ pub enum PreferenceAction {
 pub struct Preferences {
     language: Language,
     player_path: Option<PathBuf>,
+    player_args: String,
     torrent: TorrentPreferences,
     image_cache_limit: Option<CacheLimit>,
     extensions: Vec<ExtensionPreference>,
@@ -43,6 +45,7 @@ impl Default for Preferences {
         Self {
             language: Language::default(),
             player_path: None,
+            player_args: String::new(),
             torrent: TorrentPreferences::default(),
             image_cache_limit: Some(CacheLimit::from_megabytes(DEFAULT_IMAGE_CACHE_MB)),
             extensions: Vec::new(),
@@ -114,6 +117,10 @@ impl Preferences {
         self.player_path.as_deref()
     }
 
+    pub fn player_args(&self) -> &str {
+        &self.player_args
+    }
+
     pub fn language(&self) -> Language {
         self.language
     }
@@ -142,6 +149,10 @@ impl Preferences {
             }
             PreferenceAction::PlayerPath(path) => {
                 self.player_path = Some(path);
+                None
+            }
+            PreferenceAction::PlayerArgs(args) => {
+                self.player_args = args;
                 None
             }
             PreferenceAction::Torrent(action) => {
@@ -174,6 +185,8 @@ struct StoredPreferences {
     language: String,
     #[serde(default)]
     player_path: Option<PathBuf>,
+    #[serde(default)]
+    player_args: String,
     #[serde(default = "default_image_cache_mb")]
     image_cache_mb: u64,
     #[serde(default, alias = "media_proxy")]
@@ -187,6 +200,7 @@ impl From<&Preferences> for StoredPreferences {
         Self {
             language: <&str>::from(preferences.language).to_owned(),
             player_path: preferences.player_path.clone(),
+            player_args: preferences.player_args.clone(),
             image_cache_mb: preferences
                 .image_cache_limit
                 .map_or(0, CacheLimit::megabytes),
@@ -219,6 +233,7 @@ impl From<StoredPreferences> for Preferences {
         Self {
             language,
             player_path: stored.player_path,
+            player_args: stored.player_args,
             torrent: stored.torrent.into(),
             image_cache_limit,
             extensions,

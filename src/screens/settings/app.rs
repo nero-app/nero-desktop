@@ -20,6 +20,7 @@ pub enum Message {
     LanguageSelected(Language),
     PickPlayer,
     PlayerPicked(Option<PathBuf>),
+    PlayerArgsChanged(String),
     ImageCacheLimitChanged(u64),
     ClearImageCache,
     OpenConsole,
@@ -35,6 +36,9 @@ pub fn update(message: Message) -> Action<Message> {
             PreferenceAction::PlayerPath(path),
         )),
         Message::PlayerPicked(None) => Action::None,
+        Message::PlayerArgsChanged(args) => Action::emit(super::Output::Preference(
+            PreferenceAction::PlayerArgs(args),
+        )),
         Message::ImageCacheLimitChanged(mb) => Action::emit(super::Output::Preference(
             PreferenceAction::ImageCacheLimit((mb > 0).then(|| CacheLimit::from_megabytes(mb))),
         )),
@@ -46,12 +50,13 @@ pub fn update(message: Message) -> Action<Message> {
 pub fn view<'a>(
     language: Language,
     player_path: Option<&'a Path>,
+    player_args: &'a str,
     image_cache_limit: Option<CacheLimit>,
 ) -> Element<'a, Message> {
     column![
         language_setting(language),
         divider(),
-        player(player_path),
+        player(player_path, player_args),
         divider(),
         image_cache(image_cache_limit),
         divider(),
@@ -157,7 +162,7 @@ fn language_setting<'a>(language: Language) -> Element<'a, Message> {
     .into()
 }
 
-fn player(player_path: Option<&Path>) -> Element<'_, Message> {
+fn player<'a>(player_path: Option<&'a Path>, player_args: &'a str) -> Element<'a, Message> {
     let path = match player_path {
         Some(path) => path.to_string_lossy(),
         None => t!("settings.app.player.not_selected"),
@@ -176,6 +181,23 @@ fn player(player_path: Option<&Path>) -> Element<'_, Message> {
     .width(Fill)
     .clip(true);
 
+    let args = column![
+        column![
+            text(t!("settings.app.player.args_label")).heading(),
+            text(t!("settings.app.player.args_description"))
+                .label()
+                .color(PALETTE.text_muted),
+        ]
+        .spacing(4),
+        text_input("--fullscreen --ytdl=no", player_args)
+            .on_input(Message::PlayerArgsChanged)
+            .size(typography::LABEL)
+            .padding([8, 12])
+            .width(Fill)
+            .style(styles::text_field),
+    ]
+    .spacing(8);
+
     column![
         column![
             text(t!("settings.app.player.title")).section(),
@@ -184,7 +206,8 @@ fn player(player_path: Option<&Path>) -> Element<'_, Message> {
                 .color(PALETTE.text_muted),
         ]
         .spacing(4),
-        row![value, change].align_y(Center).spacing(16)
+        row![value, change].align_y(Center).spacing(16),
+        args,
     ]
     .spacing(16)
     .into()

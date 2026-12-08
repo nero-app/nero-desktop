@@ -2,7 +2,6 @@ mod app;
 mod extensions;
 mod torrents;
 
-use std::path::Path;
 use std::sync::Arc;
 
 use iced::widget::{button, column, scrollable, text};
@@ -11,8 +10,7 @@ use iced::{padding, Element, Fill};
 use crate::components::layout::{scroll_padding, sidebar_layout, vertical_scroll};
 use crate::components::styles;
 use crate::components::typography::TextExt;
-use crate::extensions::{CacheLimit, Registry};
-use crate::i18n::Language;
+use crate::extensions::Registry;
 use crate::preferences::{PreferenceAction, TorrentPreferences};
 use crate::screens::SettingsTab;
 
@@ -96,16 +94,9 @@ impl Settings {
 
     pub fn view<'a>(
         &'a self,
-        language: Language,
-        player_path: Option<&'a Path>,
-        torrent: &'a TorrentPreferences,
-        image_cache_limit: Option<CacheLimit>,
+        preferences: &'a crate::preferences::Preferences,
     ) -> Element<'a, Message> {
-        sidebar_layout(
-            self.content(language, player_path, torrent, image_cache_limit),
-            self.sidebar(),
-        )
-        .into()
+        sidebar_layout(self.content(preferences), self.sidebar()).into()
     }
 
     pub fn tab(&self) -> SettingsTab {
@@ -123,14 +114,17 @@ impl Settings {
 
     fn content<'a>(
         &'a self,
-        language: Language,
-        player_path: Option<&'a Path>,
-        torrent: &'a TorrentPreferences,
-        image_cache_limit: Option<CacheLimit>,
+        preferences: &'a crate::preferences::Preferences,
     ) -> Element<'a, Message> {
         let body = match &self.section {
-            Section::App => app::view(language, player_path, image_cache_limit).map(Message::App),
-            Section::Torrents(section) => section.view(torrent).map(Message::Torrents),
+            Section::App => app::view(
+                preferences.language(),
+                preferences.player_path(),
+                preferences.player_args(),
+                preferences.image_cache_limit(),
+            )
+            .map(Message::App),
+            Section::Torrents(section) => section.view(preferences.torrent()).map(Message::Torrents),
             Section::Extensions(section) => section.view().map(Message::Extensions),
         };
 

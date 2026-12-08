@@ -58,6 +58,8 @@ description = "Choose the language of the application"
 title = "Video Player"
 description = "Choose which application will open video files"
 not_selected = "No video player selected"
+args_label = "Extra Arguments"
+args_description = "Additional command-line flags passed to the video player"
 
 [settings.extensions]
 title = "Extensions"
