@@ -1,40 +1,17 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Result as AnyResult;
-use axum::body::Body;
-use axum::http::{Request, Response};
-use librqbit::{DhtSessionConfig, Session, SessionOptions};
 use nero_media_proxy::resources::{MediaReference, Resource};
-use nero_media_proxy::stats::{MediaStats, TorrentStats};
-use nero_media_proxy::torrent::librqbit::RqbitTorrentBackend;
-use nero_media_proxy::torrent::{
-    AddTorrentOptions, Torrent, TorrentBackend, TorrentFile, TorrentSource,
-};
-use nero_media_proxy::{MediaProxy, TorrentConfig};
+use nero_media_proxy::stats::MediaStats;
+use nero_media_proxy::TorrentConfig;
 use reqwest::Client;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::Mutex;
 
 use crate::error::{Error, Result};
 
-use super::torrent::{TorrentResolver, TorrentResolverHandle};
-
-pub fn default_torrent_dir() -> PathBuf {
-    dirs::download_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("nero")
-}
-
-struct TorrentRuntime {
-    output_dir: PathBuf,
-    session: Arc<Session>,
-    backend: Arc<dyn TorrentBackend>,
-}
-
-#[derive(Default)]
-struct DynamicTorrentBackend {
-    runtime: RwLock<Option<TorrentRuntime>>,
-}
+use super::torrent::{
+    DynamicTorrentBackend, TorrentResolver, TorrentResolverHandle, TorrentSettings,
+};
 
 #[derive(Debug, Clone)]
 pub struct PlaybackStats {
@@ -42,108 +19,54 @@ pub struct PlaybackStats {
     pub stats: MediaStats,
 }
 
-#[derive(Default)]
-struct Configuration {
-    playback_is_torrent: bool,
-    playback_title: Option<String>,
-}
-
-impl DynamicTorrentBackend {
-    async fn backend(&self) -> AnyResult<Arc<dyn TorrentBackend>> {
-        self.runtime
-            .read()
-            .await
-            .as_ref()
-            .map(|runtime| runtime.backend.clone())
-            .ok_or_else(|| anyhow::anyhow!("torrent playback is disabled"))
-    }
-
-    async fn output_dir(&self) -> Option<PathBuf> {
-        self.runtime
-            .read()
-            .await
-            .as_ref()
-            .map(|runtime| runtime.output_dir.clone())
-    }
-
-    async fn replace(&self, runtime: Option<TorrentRuntime>) -> Option<TorrentRuntime> {
-        std::mem::replace(&mut *self.runtime.write().await, runtime)
-    }
-}
-
-#[async_trait::async_trait]
-impl TorrentBackend for DynamicTorrentBackend {
-    async fn list_files(&self, source: &TorrentSource) -> AnyResult<Vec<TorrentFile>> {
-        self.backend().await?.list_files(source).await
-    }
-
-    async fn add_torrent(
-        &self,
-        source: TorrentSource,
-        options: Option<AddTorrentOptions>,
-    ) -> AnyResult<Torrent> {
-        self.backend().await?.add_torrent(source, options).await
-    }
-
-    async fn handle_stream_request(
-        &self,
-        torrent_id: &str,
-        file_index: usize,
-        request: Request<Body>,
-    ) -> AnyResult<Response<Body>> {
-        self.backend()
-            .await?
-            .handle_stream_request(torrent_id, file_index, request)
-            .await
-    }
-
-    async fn cancel_torrent(&self, torrent: &str) -> AnyResult<()> {
-        self.backend().await?.cancel_torrent(torrent).await
-    }
-
-    async fn stats(&self, torrent_id: &str) -> AnyResult<Option<TorrentStats>> {
-        self.backend().await?.stats(torrent_id).await
-    }
+struct ActivePlayback {
+    title: String,
+    is_torrent: bool,
 }
 
 #[derive(Clone)]
-pub struct Media {
-    proxy: Arc<MediaProxy>,
-    backend: Arc<DynamicTorrentBackend>,
+pub struct MediaProxy {
+    inner: Arc<nero_media_proxy::MediaProxy>,
+    torrent_backend: Arc<DynamicTorrentBackend>,
     resolver: Arc<TorrentResolverHandle>,
     client: Client,
-    configuration: Arc<Mutex<Configuration>>,
+    active_playback: Arc<Mutex<Option<ActivePlayback>>>,
 }
 
-impl Media {
+impl MediaProxy {
     pub async fn new(
         client: Client,
         torrents_enabled: bool,
         torrent_output_dir: Option<PathBuf>,
+        torrent_settings: TorrentSettings,
     ) -> Result<Self> {
-        let backend = Arc::new(DynamicTorrentBackend::default());
-        let resolver = Arc::new(TorrentResolverHandle::default());
+        let torrent_backend = Arc::new(DynamicTorrentBackend::default());
+        let resolver = Arc::new(TorrentResolverHandle::new(torrent_settings));
         let config = TorrentConfig {
-            torrent_backend: backend.clone(),
+            torrent_backend: torrent_backend.clone(),
             torrent_file_selector: Some(resolver.clone()),
         };
-        let media = Self {
-            proxy: Arc::new(MediaProxy::new(client.clone(), config)),
-            backend,
+        let proxy = Self {
+            inner: Arc::new(nero_media_proxy::MediaProxy::new(client.clone(), config)),
+            torrent_backend,
             resolver,
             client,
-            configuration: Arc::new(Mutex::new(Configuration::default())),
+            active_playback: Arc::new(Mutex::new(None)),
         };
 
-        media
+        proxy
             .configure(torrents_enabled, torrent_output_dir)
             .await?;
 
-        Ok(media)
+        Ok(proxy)
     }
 
-    pub fn proxy(&self) -> &Arc<MediaProxy> {
-        &self.proxy
+    pub fn update_torrent_settings(&self, update: impl FnOnce(&mut TorrentSettings)) {
+        self.resolver.update_settings(update);
+    }
+
+    pub fn router(&self) -> axum::Router {
+        self.inner.router()
     }
 
     pub async fn register_playback(
@@ -151,10 +74,10 @@ impl Media {
         resource: Resource,
         resolver: TorrentResolver,
     ) -> Result<MediaReference> {
-        let mut configuration = self.configuration.lock().await;
+        let mut active_playback = self.active_playback.lock().await;
         let is_torrent = matches!(&resource, Resource::Torrent(_));
 
-        if is_torrent && self.backend.output_dir().await.is_none() {
+        if is_torrent && !self.torrent_backend.is_enabled().await {
             return Err(Error::TorrentDisabled);
         }
 
@@ -163,23 +86,21 @@ impl Media {
             resolver.series.titles.canonical, resolver.episode_number
         );
         self.resolver.set(Arc::new(resolver)).await;
-        let reference = self.proxy.register("playback", resource).await;
-        configuration.playback_is_torrent = is_torrent;
-        configuration.playback_title = Some(title);
+        let reference = self.inner.register("playback", resource).await;
+        *active_playback = Some(ActivePlayback { title, is_torrent });
 
         Ok(reference)
     }
 
     pub async fn unregister_playback(&self) {
-        let mut configuration = self.configuration.lock().await;
-        configuration.playback_is_torrent = false;
-        configuration.playback_title = None;
-        self.proxy.unregister("playback").await;
+        let mut active_playback = self.active_playback.lock().await;
+        *active_playback = None;
+        self.inner.unregister("playback").await;
     }
 
     pub async fn playback_stats(&self) -> Option<PlaybackStats> {
-        let stats = self.proxy.stats("playback").await?;
-        let title = self.configuration.lock().await.playback_title.clone()?;
+        let stats = self.inner.stats("playback").await?;
+        let title = self.active_playback.lock().await.as_ref()?.title.clone();
         Some(PlaybackStats { title, stats })
     }
 
@@ -188,48 +109,20 @@ impl Media {
         torrents_enabled: bool,
         torrent_output_dir: Option<PathBuf>,
     ) -> Result<()> {
-        let mut configuration = self.configuration.lock().await;
-        let output_dir = torrent_output_dir.unwrap_or_else(default_torrent_dir);
-        let current_output_dir = self.backend.output_dir().await;
+        let mut active_playback = self.active_playback.lock().await;
 
-        if current_output_dir.as_ref() == torrents_enabled.then_some(&output_dir) {
-            return Ok(());
-        }
+        let changed = self
+            .torrent_backend
+            .configure(&self.client, torrents_enabled, torrent_output_dir)
+            .await?;
 
-        let runtime = if torrents_enabled {
-            let session = Session::new_with_opts(
-                output_dir.clone(),
-                SessionOptions {
-                    dht: Some(DhtSessionConfig {
-                        persistence: None,
-                        ..DhtSessionConfig::default()
-                    }),
-                    ..SessionOptions::default()
-                },
-            )
-            .await
-            .map_err(|error| Error::Torrent(format!("{error:#}")))?;
-            let backend = Arc::new(RqbitTorrentBackend::new(
-                session.clone(),
-                self.client.clone(),
-            ));
-
-            Some(TorrentRuntime {
-                output_dir,
-                session,
-                backend,
-            })
-        } else {
-            None
-        };
-
-        if configuration.playback_is_torrent {
-            configuration.playback_is_torrent = false;
-            self.proxy.unregister("playback").await;
-        }
-
-        if let Some(previous) = self.backend.replace(runtime).await {
-            previous.session.stop().await;
+        if changed
+            && active_playback
+                .as_ref()
+                .is_some_and(|playback| playback.is_torrent)
+        {
+            *active_playback = None;
+            self.inner.unregister("playback").await;
         }
 
         Ok(())

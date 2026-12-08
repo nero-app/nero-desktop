@@ -269,11 +269,26 @@ impl Episodes {
         let playback = self.playback.clone();
         let extension = self.extension.extension.clone();
         let series = self.series.clone();
+        let max_episode = (!self.episodes.can_load_more())
+            .then(|| {
+                self.episodes
+                    .items()
+                    .map(|episode| u32::from(episode.number))
+                    .max()
+            })
+            .flatten();
 
         Task::perform(
             async move {
                 playback
-                    .play(player_path, media, extension, series, episode_number)
+                    .play(
+                        player_path,
+                        media,
+                        extension,
+                        series,
+                        episode_number,
+                        max_episode,
+                    )
                     .await
             },
             Message::PlayerStarted,

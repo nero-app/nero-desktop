@@ -12,7 +12,7 @@ use crate::extensions::CacheLimit;
 use crate::i18n::Language;
 use crate::media::default_torrent_dir;
 use crate::picker;
-use crate::preferences::{MediaProxyPreferences, PreferenceAction};
+use crate::preferences::{MediaProxyPreferences, PreferenceAction, TorrentSelection};
 
 use super::Action;
 use crate::theme::PALETTE;
@@ -23,6 +23,8 @@ pub enum Message {
     PickPlayer,
     PlayerPicked(Option<PathBuf>),
     ToggleTorrent(bool),
+    TorrentSelectionChanged(TorrentSelection),
+    ToggleOnDemand(bool),
     PickOutputFolder,
     OutputFolderPicked(Option<PathBuf>),
     ResetOutputFolder,
@@ -43,6 +45,12 @@ pub fn update(message: Message) -> Action<Message> {
         Message::PlayerPicked(None) => Action::None,
         Message::ToggleTorrent(enabled) => Action::emit(super::Output::Preference(
             PreferenceAction::TorrentEnabled(enabled),
+        )),
+        Message::TorrentSelectionChanged(selection) => Action::emit(super::Output::Preference(
+            PreferenceAction::TorrentSelection(selection),
+        )),
+        Message::ToggleOnDemand(enabled) => Action::emit(super::Output::Preference(
+            PreferenceAction::TorrentOnDemand(enabled),
         )),
         Message::PickOutputFolder => {
             Action::run(Task::perform(picker::folder(), Message::OutputFolderPicked))
@@ -233,8 +241,63 @@ fn torrents(preferences: &MediaProxyPreferences) -> Element<'_, Message> {
     let folder = preferences
         .torrent_enabled
         .then(|| output_folder(preferences));
+    let selection = preferences
+        .torrent_enabled
+        .then(|| torrent_selection(preferences));
+    let on_demand = preferences
+        .torrent_enabled
+        .then(|| on_demand_download(preferences));
 
-    column![header, folder].spacing(16).into()
+    column![header, selection, on_demand, folder]
+        .spacing(16)
+        .into()
+}
+
+fn on_demand_download(preferences: &MediaProxyPreferences) -> Element<'_, Message> {
+    row![
+        column![
+            text(t!("settings.app.torrent.on_demand_label")).heading(),
+            text(t!("settings.app.torrent.on_demand_description"))
+                .label()
+                .color(PALETTE.text_muted),
+        ]
+        .spacing(4)
+        .width(Fill),
+        toggler(preferences.torrent_on_demand)
+            .on_toggle(Message::ToggleOnDemand)
+            .size(24.0)
+            .style(styles::toggle),
+    ]
+    .align_y(Center)
+    .spacing(16)
+    .into()
+}
+
+fn torrent_selection(preferences: &MediaProxyPreferences) -> Element<'_, Message> {
+    let select = pick_list(
+        Some(preferences.torrent_selection),
+        TorrentSelection::ALL,
+        ToString::to_string,
+    )
+    .on_select(Message::TorrentSelectionChanged)
+    .text_size(typography::LABEL)
+    .padding([8, 12])
+    .style(styles::select);
+
+    row![
+        column![
+            text(t!("settings.app.torrent.selection_label")).heading(),
+            text(t!("settings.app.torrent.selection_description"))
+                .label()
+                .color(PALETTE.text_muted),
+        ]
+        .spacing(4)
+        .width(Fill),
+        select,
+    ]
+    .align_y(Center)
+    .spacing(16)
+    .into()
 }
 
 fn output_folder(preferences: &MediaProxyPreferences) -> Element<'_, Message> {

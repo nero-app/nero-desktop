@@ -91,6 +91,13 @@ clear_cache = "Clear Cache"
 title = "Torrent Support"
 description = "Allow the application to stream and download torrents directly"
 output_folder_label = "Output Folder"
+selection_label = "File Selection"
+selection_description = "Choose which files from a batch torrent are sent to the player"
+selection_single = "Single Episode"
+selection_season = "Season Playlist"
+selection_all = "All Files"
+on_demand_label = "Download on Demand"
+on_demand_description = "Download only the episode being played instead of all selected files at once"
 
 [settings.app.console]
 title = "Log Console"

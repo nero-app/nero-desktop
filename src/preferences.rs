@@ -1,6 +1,9 @@
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -11,12 +14,60 @@ const DEFAULT_IMAGE_CACHE_MB: u64 = 256;
 const APP_DIR_NAME: &str = "nero";
 const PREFERENCES_FILE_NAME: &str = "preferences.toml";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TorrentSelection {
+    #[default]
+    Single,
+    Season,
+    All,
+}
+
+impl TorrentSelection {
+    pub const ALL: &'static [Self] = &[Self::Single, Self::Season, Self::All];
+}
+
+impl From<TorrentSelection> for &'static str {
+    fn from(selection: TorrentSelection) -> Self {
+        match selection {
+            TorrentSelection::Single => "single",
+            TorrentSelection::Season => "season",
+            TorrentSelection::All => "all",
+        }
+    }
+}
+
+impl FromStr for TorrentSelection {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "single" => Ok(Self::Single),
+            "season" => Ok(Self::Season),
+            "all" => Ok(Self::All),
+            _ => Err(()),
+        }
+    }
+}
+
+impl fmt::Display for TorrentSelection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TorrentSelection::Single => t!("settings.app.torrent.selection_single"),
+            TorrentSelection::Season => t!("settings.app.torrent.selection_season"),
+            TorrentSelection::All => t!("settings.app.torrent.selection_all"),
+        }
+        .fmt(f)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum PreferenceAction {
     Language(Language),
     PlayerPath(PathBuf),
     TorrentEnabled(bool),
     TorrentOutputFolder(Option<PathBuf>),
+    TorrentSelection(TorrentSelection),
+    TorrentOnDemand(bool),
     ImageCacheLimit(Option<CacheLimit>),
 }
 
@@ -159,6 +210,14 @@ impl Preferences {
                 self.media_proxy.torrent_output_folder = folder;
                 None
             }
+            PreferenceAction::TorrentSelection(selection) => {
+                self.media_proxy.torrent_selection = selection;
+                None
+            }
+            PreferenceAction::TorrentOnDemand(enabled) => {
+                self.media_proxy.torrent_on_demand = enabled;
+                None
+            }
             PreferenceAction::ImageCacheLimit(limit) => {
                 self.image_cache_limit = limit;
                 None
@@ -171,6 +230,8 @@ impl Preferences {
 pub struct MediaProxyPreferences {
     pub torrent_enabled: bool,
     pub torrent_output_folder: Option<PathBuf>,
+    pub torrent_selection: TorrentSelection,
+    pub torrent_on_demand: bool,
 }
 
 impl Default for MediaProxyPreferences {
@@ -178,6 +239,8 @@ impl Default for MediaProxyPreferences {
         Self {
             torrent_enabled: true,
             torrent_output_folder: None,
+            torrent_selection: TorrentSelection::default(),
+            torrent_on_demand: true,
         }
     }
 }
@@ -223,12 +286,24 @@ struct StoredExtension {
     max_cache_mb: Option<u64>,
 }
 
+fn default_torrent_selection() -> String {
+    <&str>::from(TorrentSelection::default()).to_owned()
+}
+
+fn default_torrent_on_demand() -> bool {
+    true
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct StoredMediaProxyPreferences {
     #[serde(default = "default_torrent_enabled")]
     torrent_enabled: bool,
     #[serde(default)]
     torrent_output_folder: Option<PathBuf>,
+    #[serde(default = "default_torrent_selection")]
+    torrent_selection: String,
+    #[serde(default = "default_torrent_on_demand")]
+    torrent_on_demand: bool,
 }
 
 impl Default for StoredMediaProxyPreferences {
@@ -236,6 +311,8 @@ impl Default for StoredMediaProxyPreferences {
         Self {
             torrent_enabled: default_torrent_enabled(),
             torrent_output_folder: None,
+            torrent_selection: default_torrent_selection(),
+            torrent_on_demand: default_torrent_on_demand(),
         }
     }
 }
@@ -251,6 +328,9 @@ impl From<&Preferences> for StoredPreferences {
             media_proxy: StoredMediaProxyPreferences {
                 torrent_enabled: preferences.media_proxy.torrent_enabled,
                 torrent_output_folder: preferences.media_proxy.torrent_output_folder.clone(),
+                torrent_selection: <&str>::from(preferences.media_proxy.torrent_selection)
+                    .to_owned(),
+                torrent_on_demand: preferences.media_proxy.torrent_on_demand,
             },
             extensions: preferences
                 .extensions
@@ -320,6 +400,12 @@ impl From<StoredPreferences> for Preferences {
             media_proxy: MediaProxyPreferences {
                 torrent_enabled: stored.media_proxy.torrent_enabled,
                 torrent_output_folder: stored.media_proxy.torrent_output_folder,
+                torrent_selection: stored
+                    .media_proxy
+                    .torrent_selection
+                    .parse()
+                    .unwrap_or_default(),
+                torrent_on_demand: stored.media_proxy.torrent_on_demand,
             },
             image_cache_limit,
             extensions,

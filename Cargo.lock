@@ -125,7 +125,7 @@ dependencies = [
 [[package]]
 name = "anifile"
 version = "0.1.0"
-source = "git+https://github.com/dacchidocchi/anifile.git?rev=7718545#771854579def814791829dfd799fdc69d5889a5f"
+source = "git+https://github.com/dacchidocchi/anifile.git?rev=6ba8ae7#6ba8ae7858165ef283b2bf94efcca94a32254868"
 dependencies = [
  "anitomy",
  "strsim",
@@ -4301,7 +4301,7 @@ dependencies = [
 [[package]]
 name = "nero-extensions"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=f7dae25#f7dae2546b1e656f8165ad9097ed02e21067c645"
+source = "git+https://github.com/nero-app/libnero.git?rev=48f7aab#48f7aabd5719dee2013abfb39032c9547523e00f"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4323,7 +4323,7 @@ dependencies = [
 [[package]]
 name = "nero-keyvalue-ttl"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=f7dae25#f7dae2546b1e656f8165ad9097ed02e21067c645"
+source = "git+https://github.com/nero-app/libnero.git?rev=48f7aab#48f7aabd5719dee2013abfb39032c9547523e00f"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4334,7 +4334,7 @@ dependencies = [
 [[package]]
 name = "nero-media-proxy"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=f7dae25#f7dae2546b1e656f8165ad9097ed02e21067c645"
+source = "git+https://github.com/nero-app/libnero.git?rev=48f7aab#48f7aabd5719dee2013abfb39032c9547523e00f"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4355,7 +4355,7 @@ dependencies = [
 [[package]]
 name = "nero-portal"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=f7dae25#f7dae2546b1e656f8165ad9097ed02e21067c645"
+source = "git+https://github.com/nero-app/libnero.git?rev=48f7aab#48f7aabd5719dee2013abfb39032c9547523e00f"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4368,7 +4368,7 @@ dependencies = [
 [[package]]
 name = "nero-wasi-logging"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=f7dae25#f7dae2546b1e656f8165ad9097ed02e21067c645"
+source = "git+https://github.com/nero-app/libnero.git?rev=48f7aab#48f7aabd5719dee2013abfb39032c9547523e00f"
 dependencies = [
  "anyhow",
  "tracing",

@@ -10,20 +10,20 @@ use tokio::sync::oneshot;
 use url::Url;
 
 use crate::error::{Error, Result};
-use crate::media::{ExtensionSearcher, Media, TorrentResolver};
+use crate::media::{ExtensionSearcher, MediaProxy, TorrentResolver};
 
 #[derive(Clone)]
 pub struct Playback {
     player: Arc<Player>,
-    media: Media,
+    media_proxy: MediaProxy,
     proxy_base: Url,
 }
 
 impl Playback {
-    pub fn new(media: Media, proxy_base: Url) -> Self {
+    pub fn new(media_proxy: MediaProxy, proxy_base: Url) -> Self {
         Self {
             player: Arc::new(Player::default()),
-            media,
+            media_proxy,
             proxy_base,
         }
     }
@@ -35,6 +35,7 @@ impl Playback {
         extension: Arc<WasmExtension>,
         series: Series,
         episode_number: u32,
+        max_episode: Option<u32>,
     ) -> Result<()> {
         let resource = match media {
             MediaResource::MagnetUri(uri) => Resource::Torrent(TorrentSource::MagnetUri(uri)),
@@ -45,18 +46,19 @@ impl Playback {
             searcher: ExtensionSearcher(extension),
             series,
             episode_number,
+            max_episode,
         };
 
-        let reference = self.media.register_playback(resource, resolver).await?;
+        let reference = self.media_proxy.register_playback(resource, resolver).await?;
         let url = reference
             .resolve(&self.proxy_base)
             .map_err(|error| Error::Url(error.to_string()))?;
 
         if let Err(error) = self
             .player
-            .play(&player_path, url.as_str(), self.media.clone())
+            .play(&player_path, url.as_str(), self.media_proxy.clone())
         {
-            self.media.unregister_playback().await;
+            self.media_proxy.unregister_playback().await;
             return Err(error);
         }
 
@@ -69,7 +71,7 @@ impl Playback {
                 let _ = cancel.send(());
             }
         }
-        self.media.unregister_playback().await;
+        self.media_proxy.unregister_playback().await;
     }
 }
 
@@ -79,7 +81,7 @@ pub struct Player {
 }
 
 impl Player {
-    fn play(&self, player_path: &Path, url: &str, media: Media) -> Result<()> {
+    fn play(&self, player_path: &Path, url: &str, media_proxy: MediaProxy) -> Result<()> {
         let mut current = self.current.lock().map_err(|_| Error::PlayerLockPoisoned)?;
 
         if let Some(cancel) = current.take() {
@@ -98,7 +100,7 @@ impl Player {
             tokio::select! {
                 status = child.wait() => {
                     tracing::debug!(?status, "video player exited; stopping playback");
-                    media.unregister_playback().await;
+                    media_proxy.unregister_playback().await;
                 }
                 _ = cancel_rx => {
                     let _ = child.kill().await;
