@@ -326,7 +326,7 @@ impl State {
 
         let message = match (&mut self.screen, message) {
             (Screen::Settings(screen), Message::Settings(message)) => {
-                let action = screen.update(message, self.preferences.torrent());
+                let action = screen.update(message, &self.preferences);
                 return self.update_settings(action);
             }
             (_, message) => message,
@@ -407,6 +407,7 @@ impl State {
             ))) => {
                 self.preferences
                     .update(PreferenceAction::ImageCacheLimit(limit));
+                self.preferences.save();
                 if let Status::Ready(boot) = &self.status {
                     boot.images.set_max_cache_size(limit.map(CacheLimit::bytes));
                 }
@@ -523,7 +524,7 @@ impl State {
             Route::Settings(tab) => {
                 let screen = settings::Settings::new(
                     boot.extensions.clone(),
-                    self.preferences.torrent(),
+                    &self.preferences,
                     tab,
                 );
                 (Screen::Settings(screen), Task::none())
