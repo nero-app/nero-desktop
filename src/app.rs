@@ -20,7 +20,7 @@ use crate::logs::LogHandle;
 use crate::media::{MediaProxy, PlaybackStats, TorrentSettings};
 use crate::player::Playback;
 use crate::preferences::{
-    ExtensionPreference, MediaProxyPreferences, PreferenceAction, Preferences,
+    ExtensionPreference, PreferenceAction, Preferences, TorrentPreferenceAction, TorrentPreferences,
 };
 use crate::screens::{home, logs, search, series, settings, tracker, Action, Route, SettingsTab};
 use crate::server::Server;
@@ -50,7 +50,7 @@ pub struct Boot {
 
 impl Boot {
     async fn new(
-        preferences: MediaProxyPreferences,
+        torrent: TorrentPreferences,
         image_cache_bytes: Option<u64>,
         saved_extensions: Vec<ExtensionPreference>,
         interaction_transport: Arc<interactions::Transport>,
@@ -67,11 +67,11 @@ impl Boot {
         let http_client = Client::new();
         let media_proxy = MediaProxy::new(
             http_client.clone(),
-            preferences.torrent_enabled,
-            preferences.torrent_output_folder,
+            torrent.enabled,
+            torrent.output_folder,
             TorrentSettings {
-                selection: preferences.torrent_selection,
-                on_demand: preferences.torrent_on_demand,
+                selection: torrent.selection,
+                on_demand: torrent.on_demand,
             },
         )
         .await?;
@@ -196,7 +196,7 @@ impl State {
     pub fn new(logs_handle: LogHandle) -> (Self, Task<Message>) {
         let (main_window, open_main) = window::open(main_window_settings());
         let preferences = Preferences::load();
-        let media_preferences = preferences.media_proxy().clone();
+        let torrent_preferences = preferences.torrent().clone();
         let image_cache_bytes = preferences.image_cache_limit().map(CacheLimit::bytes);
         let saved_extensions = preferences.extensions().to_vec();
         let (interactions, interaction_transport) = interactions::InteractionState::new();
@@ -215,7 +215,7 @@ impl State {
 
         let boot = Task::perform(
             Boot::new(
-                media_preferences,
+                torrent_preferences,
                 image_cache_bytes,
                 saved_extensions,
                 interaction_transport,
@@ -409,40 +409,44 @@ impl State {
                 }
                 Task::none()
             }
-            Action::Emit(settings::Output::Preference(PreferenceAction::TorrentEnabled(
-                enabled,
+            Action::Emit(settings::Output::Preference(PreferenceAction::Torrent(
+                TorrentPreferenceAction::Enabled(enabled),
             ))) => {
                 let Status::Ready(boot) = &self.status else {
                     return Task::none();
                 };
                 let media_proxy = boot.media_proxy.clone();
-                let output_dir = self.preferences.media_proxy().torrent_output_folder.clone();
+                let output_dir = self.preferences.torrent().output_folder.clone();
 
                 Task::perform(
                     async move {
                         media_proxy
                             .configure(enabled, output_dir)
                             .await
-                            .map(|_| PreferenceAction::TorrentEnabled(enabled))
+                            .map(|_| PreferenceAction::Torrent(TorrentPreferenceAction::Enabled(enabled)))
                     },
                     Message::MediaConfigured,
                 )
             }
-            Action::Emit(settings::Output::Preference(PreferenceAction::TorrentOutputFolder(
-                output_dir,
+            Action::Emit(settings::Output::Preference(PreferenceAction::Torrent(
+                TorrentPreferenceAction::OutputFolder(output_dir),
             ))) => {
                 let Status::Ready(boot) = &self.status else {
                     return Task::none();
                 };
                 let media_proxy = boot.media_proxy.clone();
-                let enabled = self.preferences.media_proxy().torrent_enabled;
+                let enabled = self.preferences.torrent().enabled;
 
                 Task::perform(
                     async move {
                         media_proxy
                             .configure(enabled, output_dir.clone())
                             .await
-                            .map(|_| PreferenceAction::TorrentOutputFolder(output_dir))
+                            .map(|_| {
+                                PreferenceAction::Torrent(TorrentPreferenceAction::OutputFolder(
+                                    output_dir,
+                                ))
+                            })
                     },
                     Message::MediaConfigured,
                 )
@@ -463,16 +467,21 @@ impl State {
             }
             Action::Emit(settings::Output::Preference(action)) => {
                 if let Status::Ready(boot) = &self.status {
-                    match &action {
-                        PreferenceAction::TorrentSelection(selection) => {
-                            boot.media_proxy
-                                .update_torrent_settings(|settings| settings.selection = *selection);
+                    if let PreferenceAction::Torrent(torrent_action) = &action {
+                        match torrent_action {
+                            TorrentPreferenceAction::Selection(selection) => {
+                                boot.media_proxy.update_torrent_settings(|settings| {
+                                    settings.selection = *selection;
+                                });
+                            }
+                            TorrentPreferenceAction::OnDemand(enabled) => {
+                                boot.media_proxy.update_torrent_settings(|settings| {
+                                    settings.on_demand = *enabled;
+                                });
+                            }
+                            TorrentPreferenceAction::Enabled(_)
+                            | TorrentPreferenceAction::OutputFolder(_) => {}
                         }
-                        PreferenceAction::TorrentOnDemand(enabled) => {
-                            boot.media_proxy
-                                .update_torrent_settings(|settings| settings.on_demand = *enabled);
-                        }
-                        _ => {}
                     }
                 }
                 if let Some(language) = self.preferences.update(action) {
@@ -575,7 +584,7 @@ impl State {
                     .view(
                         self.preferences.language(),
                         self.preferences.player_path(),
-                        self.preferences.media_proxy(),
+                        self.preferences.torrent(),
                         self.preferences.image_cache_limit(),
                     )
                     .map(Message::Settings),

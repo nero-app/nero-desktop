@@ -12,22 +12,29 @@ use crate::extensions::CacheLimit;
 use crate::i18n::Language;
 use crate::media::default_torrent_dir;
 use crate::picker;
-use crate::preferences::{MediaProxyPreferences, PreferenceAction, TorrentSelection};
+use crate::preferences::{
+    PreferenceAction, TorrentPreferenceAction, TorrentPreferences, TorrentSelection,
+};
 
 use super::Action;
 use crate::theme::PALETTE;
+
+#[derive(Debug, Clone)]
+pub enum TorrentMessage {
+    Toggle(bool),
+    SelectionChanged(TorrentSelection),
+    ToggleOnDemand(bool),
+    PickOutputFolder,
+    OutputFolderPicked(Option<PathBuf>),
+    ResetOutputFolder,
+}
 
 #[derive(Debug, Clone)]
 pub enum Message {
     LanguageSelected(Language),
     PickPlayer,
     PlayerPicked(Option<PathBuf>),
-    ToggleTorrent(bool),
-    TorrentSelectionChanged(TorrentSelection),
-    ToggleOnDemand(bool),
-    PickOutputFolder,
-    OutputFolderPicked(Option<PathBuf>),
-    ResetOutputFolder,
+    Torrent(TorrentMessage),
     ImageCacheLimitChanged(u64),
     ClearImageCache,
     OpenConsole,
@@ -43,25 +50,7 @@ pub fn update(message: Message) -> Action<Message> {
             PreferenceAction::PlayerPath(path),
         )),
         Message::PlayerPicked(None) => Action::None,
-        Message::ToggleTorrent(enabled) => Action::emit(super::Output::Preference(
-            PreferenceAction::TorrentEnabled(enabled),
-        )),
-        Message::TorrentSelectionChanged(selection) => Action::emit(super::Output::Preference(
-            PreferenceAction::TorrentSelection(selection),
-        )),
-        Message::ToggleOnDemand(enabled) => Action::emit(super::Output::Preference(
-            PreferenceAction::TorrentOnDemand(enabled),
-        )),
-        Message::PickOutputFolder => {
-            Action::run(Task::perform(picker::folder(), Message::OutputFolderPicked))
-        }
-        Message::OutputFolderPicked(Some(folder)) => Action::emit(super::Output::Preference(
-            PreferenceAction::TorrentOutputFolder(Some(folder)),
-        )),
-        Message::OutputFolderPicked(None) => Action::None,
-        Message::ResetOutputFolder => Action::emit(super::Output::Preference(
-            PreferenceAction::TorrentOutputFolder(None),
-        )),
+        Message::Torrent(message) => update_torrent(message),
         Message::ImageCacheLimitChanged(mb) => Action::emit(super::Output::Preference(
             PreferenceAction::ImageCacheLimit((mb > 0).then(|| CacheLimit::from_megabytes(mb))),
         )),
@@ -70,10 +59,36 @@ pub fn update(message: Message) -> Action<Message> {
     }
 }
 
+fn update_torrent(message: TorrentMessage) -> Action<Message> {
+    match message {
+        TorrentMessage::Toggle(enabled) => Action::emit(super::Output::Preference(
+            PreferenceAction::Torrent(TorrentPreferenceAction::Enabled(enabled)),
+        )),
+        TorrentMessage::SelectionChanged(selection) => Action::emit(super::Output::Preference(
+            PreferenceAction::Torrent(TorrentPreferenceAction::Selection(selection)),
+        )),
+        TorrentMessage::ToggleOnDemand(enabled) => Action::emit(super::Output::Preference(
+            PreferenceAction::Torrent(TorrentPreferenceAction::OnDemand(enabled)),
+        )),
+        TorrentMessage::PickOutputFolder => Action::run(Task::perform(picker::folder(), |folder| {
+            Message::Torrent(TorrentMessage::OutputFolderPicked(folder))
+        })),
+        TorrentMessage::OutputFolderPicked(Some(folder)) => Action::emit(
+            super::Output::Preference(PreferenceAction::Torrent(
+                TorrentPreferenceAction::OutputFolder(Some(folder)),
+            )),
+        ),
+        TorrentMessage::OutputFolderPicked(None) => Action::None,
+        TorrentMessage::ResetOutputFolder => Action::emit(super::Output::Preference(
+            PreferenceAction::Torrent(TorrentPreferenceAction::OutputFolder(None)),
+        )),
+    }
+}
+
 pub fn view<'a>(
     language: Language,
     player_path: Option<&'a Path>,
-    media_proxy: &'a MediaProxyPreferences,
+    torrent: &'a TorrentPreferences,
     image_cache_limit: Option<CacheLimit>,
 ) -> Element<'a, Message> {
     column![
@@ -81,7 +96,7 @@ pub fn view<'a>(
         divider(),
         player(player_path),
         divider(),
-        torrents(media_proxy),
+        torrents(torrent),
         divider(),
         image_cache(image_cache_limit),
         divider(),
@@ -220,7 +235,7 @@ fn player(player_path: Option<&Path>) -> Element<'_, Message> {
     .into()
 }
 
-fn torrents(preferences: &MediaProxyPreferences) -> Element<'_, Message> {
+fn torrents(preferences: &TorrentPreferences) -> Element<'_, Message> {
     let header = row![
         column![
             text(t!("settings.app.torrent.title")).section(),
@@ -230,30 +245,24 @@ fn torrents(preferences: &MediaProxyPreferences) -> Element<'_, Message> {
         ]
         .spacing(4)
         .width(Fill),
-        toggler(preferences.torrent_enabled)
-            .on_toggle(Message::ToggleTorrent)
+        toggler(preferences.enabled)
+            .on_toggle(|enabled| Message::Torrent(TorrentMessage::Toggle(enabled)))
             .size(24.0)
             .style(styles::toggle),
     ]
     .align_y(Center)
     .spacing(16);
 
-    let folder = preferences
-        .torrent_enabled
-        .then(|| output_folder(preferences));
-    let selection = preferences
-        .torrent_enabled
-        .then(|| torrent_selection(preferences));
-    let on_demand = preferences
-        .torrent_enabled
-        .then(|| on_demand_download(preferences));
+    let folder = preferences.enabled.then(|| output_folder(preferences));
+    let selection = preferences.enabled.then(|| torrent_selection(preferences));
+    let on_demand = preferences.enabled.then(|| on_demand_download(preferences));
 
     column![header, selection, on_demand, folder]
         .spacing(16)
         .into()
 }
 
-fn on_demand_download(preferences: &MediaProxyPreferences) -> Element<'_, Message> {
+fn on_demand_download(preferences: &TorrentPreferences) -> Element<'_, Message> {
     row![
         column![
             text(t!("settings.app.torrent.on_demand_label")).heading(),
@@ -263,8 +272,8 @@ fn on_demand_download(preferences: &MediaProxyPreferences) -> Element<'_, Messag
         ]
         .spacing(4)
         .width(Fill),
-        toggler(preferences.torrent_on_demand)
-            .on_toggle(Message::ToggleOnDemand)
+        toggler(preferences.on_demand)
+            .on_toggle(|enabled| Message::Torrent(TorrentMessage::ToggleOnDemand(enabled)))
             .size(24.0)
             .style(styles::toggle),
     ]
@@ -273,13 +282,13 @@ fn on_demand_download(preferences: &MediaProxyPreferences) -> Element<'_, Messag
     .into()
 }
 
-fn torrent_selection(preferences: &MediaProxyPreferences) -> Element<'_, Message> {
+fn torrent_selection(preferences: &TorrentPreferences) -> Element<'_, Message> {
     let select = pick_list(
-        Some(preferences.torrent_selection),
+        Some(preferences.selection),
         TorrentSelection::ALL,
         ToString::to_string,
     )
-    .on_select(Message::TorrentSelectionChanged)
+    .on_select(|selection| Message::Torrent(TorrentMessage::SelectionChanged(selection)))
     .text_size(typography::LABEL)
     .padding([8, 12])
     .style(styles::select);
@@ -300,8 +309,8 @@ fn torrent_selection(preferences: &MediaProxyPreferences) -> Element<'_, Message
     .into()
 }
 
-fn output_folder(preferences: &MediaProxyPreferences) -> Element<'_, Message> {
-    let folder = match &preferences.torrent_output_folder {
+fn output_folder(preferences: &TorrentPreferences) -> Element<'_, Message> {
+    let folder = match &preferences.output_folder {
         Some(folder) => folder.to_string_lossy(),
         None => Cow::Owned(default_torrent_dir().to_string_lossy().into_owned()),
     };
@@ -320,12 +329,12 @@ fn output_folder(preferences: &MediaProxyPreferences) -> Element<'_, Message> {
     .clip(true);
 
     let change = button(text(t!("common.change")).label())
-        .on_press(Message::PickOutputFolder)
+        .on_press(Message::Torrent(TorrentMessage::PickOutputFolder))
         .style(styles::outline_button);
 
-    let reset = preferences.torrent_output_folder.is_some().then(|| {
+    let reset = preferences.output_folder.is_some().then(|| {
         button(text(t!("common.reset")).label())
-            .on_press(Message::ResetOutputFolder)
+            .on_press(Message::Torrent(TorrentMessage::ResetOutputFolder))
             .style(styles::outline_button)
     });
 

@@ -13,7 +13,7 @@ use crate::components::styles;
 use crate::components::typography::TextExt;
 use crate::extensions::{CacheLimit, Registry};
 use crate::i18n::Language;
-use crate::preferences::{MediaProxyPreferences, PreferenceAction};
+use crate::preferences::{PreferenceAction, TorrentPreferences};
 use crate::screens::SettingsTab;
 
 pub enum Output {
@@ -101,11 +101,11 @@ impl Settings {
         &'a self,
         language: Language,
         player_path: Option<&'a Path>,
-        media_proxy: &'a MediaProxyPreferences,
+        torrent: &'a TorrentPreferences,
         image_cache_limit: Option<CacheLimit>,
     ) -> Element<'a, Message> {
         sidebar_layout(
-            self.content(language, player_path, media_proxy, image_cache_limit),
+            self.content(language, player_path, torrent, image_cache_limit),
             self.sidebar(),
         )
         .into()
@@ -128,14 +128,14 @@ impl Settings {
         &'a self,
         language: Language,
         player_path: Option<&'a Path>,
-        media_proxy: &'a MediaProxyPreferences,
+        torrent: &'a TorrentPreferences,
         image_cache_limit: Option<CacheLimit>,
     ) -> Element<'a, Message> {
         let (title, description) = self.section.heading();
 
         let body = match &self.section {
             Section::App => {
-                app::view(language, player_path, media_proxy, image_cache_limit).map(Message::App)
+                app::view(language, player_path, torrent, image_cache_limit).map(Message::App)
             }
             Section::Extensions(section) => section.view().map(Message::Extensions),
         };
