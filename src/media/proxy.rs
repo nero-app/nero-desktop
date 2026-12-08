@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use nero_media_proxy::resources::{MediaReference, Resource};
@@ -8,6 +7,7 @@ use reqwest::Client;
 use tokio::sync::Mutex;
 
 use crate::error::{Error, Result};
+use crate::preferences::TorrentPreferences;
 
 use super::torrent::{
     DynamicTorrentBackend, TorrentResolver, TorrentResolverHandle, TorrentSettings,
@@ -41,13 +41,12 @@ pub struct MediaProxy {
 }
 
 impl MediaProxy {
-    pub async fn new(
-        client: Client,
-        torrents_enabled: bool,
-        torrent_output_dir: Option<PathBuf>,
-        torrent_settings: TorrentSettings,
-    ) -> Result<Self> {
-        let settings = Arc::new(std::sync::RwLock::new(torrent_settings));
+    pub async fn new(client: Client, preferences: TorrentPreferences) -> Result<Self> {
+        let settings = Arc::new(std::sync::RwLock::new(TorrentSettings {
+            selection: preferences.selection,
+            on_demand: preferences.on_demand,
+            delete_on_stop: preferences.delete_on_stop,
+        }));
         let torrent_backend = Arc::new(DynamicTorrentBackend::new(settings.clone()));
         let resolver = Arc::new(TorrentResolverHandle::new(settings));
         let config = TorrentConfig {
@@ -62,9 +61,7 @@ impl MediaProxy {
             playback: Arc::new(Mutex::new(PlaybackState::default())),
         };
 
-        proxy
-            .configure(torrents_enabled, torrent_output_dir)
-            .await?;
+        proxy.configure(preferences).await?;
 
         Ok(proxy)
     }
@@ -127,16 +124,17 @@ impl MediaProxy {
         Some(PlaybackStats { title, stats })
     }
 
-    pub async fn configure(
-        &self,
-        torrents_enabled: bool,
-        torrent_output_dir: Option<PathBuf>,
-    ) -> Result<()> {
+    pub async fn configure(&self, preferences: TorrentPreferences) -> Result<()> {
         let mut playback = self.playback.lock().await;
 
         let changed = self
             .torrent_backend
-            .configure(&self.client, torrents_enabled, torrent_output_dir)
+            .configure(
+                &self.client,
+                preferences.enabled,
+                preferences.output_folder,
+                preferences.session,
+            )
             .await?;
 
         if changed

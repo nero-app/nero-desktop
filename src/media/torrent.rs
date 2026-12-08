@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::net::Ipv6Addr;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -5,7 +8,8 @@ use anifile::{IndexedFile, ResolveOptions, SearchPage, Searcher};
 use anyhow::Result;
 use axum::body::Body;
 use axum::http::{Request, Response};
-use librqbit::{DhtSessionConfig, Session, SessionOptions};
+use librqbit::limits::LimitsConfig;
+use librqbit::{ConnectionOptions, DhtSessionConfig, ListenerOptions, Session, SessionOptions};
 use nero_extensions::types::{Series, Titles};
 use nero_extensions::{Extractor, WasmExtension};
 use nero_media_proxy::stats::TorrentStats;
@@ -18,7 +22,7 @@ use reqwest::Client;
 use tokio::sync::RwLock;
 
 use crate::error::Error;
-use crate::preferences::TorrentSelection;
+use crate::preferences::{TorrentSelection, TorrentSessionPreferences};
 
 pub fn default_torrent_dir() -> PathBuf {
     dirs::download_dir()
@@ -26,8 +30,14 @@ pub fn default_torrent_dir() -> PathBuf {
         .join("nero")
 }
 
-struct TorrentRuntime {
+#[derive(PartialEq, Eq)]
+struct RuntimeConfig {
     output_dir: PathBuf,
+    session: TorrentSessionPreferences,
+}
+
+struct TorrentRuntime {
+    config: RuntimeConfig,
     session: Arc<Session>,
     backend: Arc<dyn TorrentBackend>,
 }
@@ -63,36 +73,34 @@ impl DynamicTorrentBackend {
         client: &Client,
         enabled: bool,
         output_dir: Option<PathBuf>,
+        session_prefs: TorrentSessionPreferences,
     ) -> crate::error::Result<bool> {
-        let output_dir = output_dir.unwrap_or_else(default_torrent_dir);
-        let current_output_dir = self
+        let desired = enabled.then(|| RuntimeConfig {
+            output_dir: output_dir.unwrap_or_else(default_torrent_dir),
+            session: session_prefs,
+        });
+
+        let unchanged = self
             .runtime
             .read()
             .await
             .as_ref()
-            .map(|runtime| runtime.output_dir.clone());
+            .map(|runtime| &runtime.config)
+            == desired.as_ref();
 
-        if current_output_dir.as_ref() == enabled.then_some(&output_dir) {
+        if unchanged {
             return Ok(false);
         }
 
-        let runtime = if enabled {
-            let session = Session::new_with_opts(
-                output_dir.clone(),
-                SessionOptions {
-                    dht: Some(DhtSessionConfig {
-                        persistence: None,
-                        ..DhtSessionConfig::default()
-                    }),
-                    ..SessionOptions::default()
-                },
-            )
-            .await
-            .map_err(|error| Error::Torrent(format!("{error:#}")))?;
+        let runtime = if let Some(config) = desired {
+            let options = SessionOptions::from(&config.session);
+            let session = Session::new_with_opts(config.output_dir.clone(), options)
+                .await
+                .map_err(|error| Error::Torrent(format!("{error:#}")))?;
             let backend = Arc::new(RqbitTorrentBackend::new(session.clone(), client.clone()));
 
             Some(TorrentRuntime {
-                output_dir,
+                config,
                 session,
                 backend,
             })
@@ -106,6 +114,54 @@ impl DynamicTorrentBackend {
         }
 
         Ok(true)
+    }
+}
+
+impl From<&TorrentSessionPreferences> for SessionOptions {
+    fn from(prefs: &TorrentSessionPreferences) -> Self {
+        let kbps_to_bps =
+            |kbps: Option<u32>| kbps.and_then(|v| NonZeroU32::new(v.saturating_mul(1024)));
+
+        let listen = (prefs.enable_upnp || prefs.listen_port.is_some()).then(|| ListenerOptions {
+            listen_addr: (Ipv6Addr::UNSPECIFIED, prefs.listen_port.unwrap_or(0)).into(),
+            enable_upnp_port_forwarding: prefs.enable_upnp,
+            ..ListenerOptions::default()
+        });
+
+        let trackers: HashSet<url::Url> = prefs
+            .extra_trackers
+            .iter()
+            .filter_map(|raw| match url::Url::parse(raw) {
+                Ok(url) => Some(url),
+                Err(error) => {
+                    tracing::warn!(%error, tracker = %raw, "ignoring invalid extra tracker URL");
+                    None
+                }
+            })
+            .collect();
+
+        Self {
+            dht: prefs.enable_dht.then(|| DhtSessionConfig {
+                persistence: None,
+                ..DhtSessionConfig::default()
+            }),
+            disable_trackers: !prefs.enable_trackers,
+            disable_local_service_discovery: !prefs.enable_lsd,
+            listen,
+            peer_limit: prefs.peer_limit,
+            ratelimits: LimitsConfig {
+                download_bps: kbps_to_bps(prefs.download_limit_kbps),
+                upload_bps: kbps_to_bps(prefs.upload_limit_kbps),
+            },
+            bind_device_name: prefs.bind_device_name.clone(),
+            blocklist_url: prefs.blocklist_url.clone(),
+            trackers,
+            connect: prefs.proxy_url.clone().map(|proxy_url| ConnectionOptions {
+                proxy_url: Some(proxy_url),
+                ..ConnectionOptions::default()
+            }),
+            ..Self::default()
+        }
     }
 }
 
@@ -252,7 +308,11 @@ impl anifile::Series for TorrentResolver {
 }
 
 impl TorrentResolver {
-    async fn select(&self, files: &[TorrentFile], selection: TorrentSelection) -> Result<Vec<usize>> {
+    async fn select(
+        &self,
+        files: &[TorrentFile],
+        selection: TorrentSelection,
+    ) -> Result<Vec<usize>> {
         if files.len() == 1 {
             return Ok(vec![files[0].index]);
         }

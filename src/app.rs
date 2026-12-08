@@ -17,7 +17,7 @@ use crate::i18n;
 use crate::images::Images;
 use crate::interactions;
 use crate::logs::LogHandle;
-use crate::media::{MediaProxy, PlaybackStats, TorrentSettings};
+use crate::media::{MediaProxy, PlaybackStats};
 use crate::player::Playback;
 use crate::preferences::{
     ExtensionPreference, PreferenceAction, Preferences, TorrentPreferenceAction, TorrentPreferences,
@@ -65,17 +65,7 @@ impl Boot {
             .map_err(|error| Error::Url(error.to_string()))?;
 
         let http_client = Client::new();
-        let media_proxy = MediaProxy::new(
-            http_client.clone(),
-            torrent.enabled,
-            torrent.output_folder,
-            TorrentSettings {
-                selection: torrent.selection,
-                on_demand: torrent.on_demand,
-                delete_on_stop: torrent.delete_on_stop,
-            },
-        )
-        .await?;
+        let media_proxy = MediaProxy::new(http_client.clone(), torrent).await?;
         let server = Server::new(listener).extend(media_proxy.router());
 
         let extensions = Arc::new(Registry::new(interaction_transport));
@@ -333,7 +323,7 @@ impl State {
 
         let message = match (&mut self.screen, message) {
             (Screen::Settings(screen), Message::Settings(message)) => {
-                let action = screen.update(message);
+                let action = screen.update(message, self.preferences.torrent());
                 return self.update_settings(action);
             }
             (_, message) => message,
@@ -420,43 +410,23 @@ impl State {
                 Task::none()
             }
             Action::Emit(settings::Output::Preference(PreferenceAction::Torrent(
-                TorrentPreferenceAction::Enabled(enabled),
+                action @ (TorrentPreferenceAction::Enabled(_)
+                | TorrentPreferenceAction::OutputFolder(_)
+                | TorrentPreferenceAction::Session(_)),
             ))) => {
                 let Status::Ready(boot) = &self.status else {
                     return Task::none();
                 };
                 let media_proxy = boot.media_proxy.clone();
-                let output_dir = self.preferences.torrent().output_folder.clone();
+                let mut next = self.preferences.torrent().clone();
+                next.update(action.clone());
 
                 Task::perform(
                     async move {
                         media_proxy
-                            .configure(enabled, output_dir)
+                            .configure(next)
                             .await
-                            .map(|_| PreferenceAction::Torrent(TorrentPreferenceAction::Enabled(enabled)))
-                    },
-                    Message::MediaConfigured,
-                )
-            }
-            Action::Emit(settings::Output::Preference(PreferenceAction::Torrent(
-                TorrentPreferenceAction::OutputFolder(output_dir),
-            ))) => {
-                let Status::Ready(boot) = &self.status else {
-                    return Task::none();
-                };
-                let media_proxy = boot.media_proxy.clone();
-                let enabled = self.preferences.torrent().enabled;
-
-                Task::perform(
-                    async move {
-                        media_proxy
-                            .configure(enabled, output_dir.clone())
-                            .await
-                            .map(|_| {
-                                PreferenceAction::Torrent(TorrentPreferenceAction::OutputFolder(
-                                    output_dir,
-                                ))
-                            })
+                            .map(|()| PreferenceAction::Torrent(action))
                     },
                     Message::MediaConfigured,
                 )
@@ -495,7 +465,8 @@ impl State {
                                 });
                             }
                             TorrentPreferenceAction::Enabled(_)
-                            | TorrentPreferenceAction::OutputFolder(_) => {}
+                            | TorrentPreferenceAction::OutputFolder(_)
+                            | TorrentPreferenceAction::Session(_) => {}
                         }
                     }
                 }
@@ -543,7 +514,11 @@ impl State {
                 (Screen::Series(Box::new(screen)), task.map(Message::Series))
             }
             Route::Settings(tab) => {
-                let screen = settings::Settings::new(boot.extensions.clone(), tab);
+                let screen = settings::Settings::new(
+                    boot.extensions.clone(),
+                    self.preferences.torrent(),
+                    tab,
+                );
                 (Screen::Settings(screen), Task::none())
             }
         }

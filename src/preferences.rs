@@ -10,7 +10,9 @@ use crate::extensions::CacheLimit;
 use crate::i18n::Language;
 
 pub use self::extensions::ExtensionPreference;
-pub use self::torrent::{TorrentPreferenceAction, TorrentPreferences, TorrentSelection};
+pub use self::torrent::{
+    TorrentPreferenceAction, TorrentPreferences, TorrentSelection, TorrentSessionPreferences,
+};
 
 use self::extensions::StoredExtension;
 use self::torrent::StoredTorrentPreferences;
