@@ -337,7 +337,10 @@ impl TorrentResolver {
                 .collect(),
             TorrentSelection::Season => matched
                 .into_iter()
-                .filter(|m| self.max_episode.is_none_or(|max| m.episode <= max))
+                .filter(|m| {
+                    m.episode >= self.episode_number
+                        && self.max_episode.is_none_or(|max| m.episode <= max)
+                })
                 .map(|m| m.file_index)
                 .collect(),
             TorrentSelection::All => unreachable!(),
