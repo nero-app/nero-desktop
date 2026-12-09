@@ -20,7 +20,8 @@ use crate::logs::LogHandle;
 use crate::media::{MediaProxy, PlaybackStats};
 use crate::player::Playback;
 use crate::preferences::{
-    ExtensionPreference, PreferenceAction, Preferences, TorrentPreferenceAction, TorrentPreferences,
+    ExtensionPreference, ExtensionRuntimePreferences, PreferenceAction, Preferences,
+    TorrentPreferenceAction, TorrentPreferences,
 };
 use crate::screens::{home, logs, search, series, settings, tracker, Action, Route, SettingsTab};
 use crate::server::Server;
@@ -51,6 +52,7 @@ pub struct Boot {
 impl Boot {
     async fn new(
         torrent: TorrentPreferences,
+        extension_runtime: ExtensionRuntimePreferences,
         player_args: String,
         image_cache_bytes: Option<u64>,
         saved_extensions: Vec<ExtensionPreference>,
@@ -69,7 +71,7 @@ impl Boot {
         let media_proxy = MediaProxy::new(http_client.clone(), torrent).await?;
         let server = Server::new(listener).extend(media_proxy.router());
 
-        let extensions = Arc::new(Registry::new(interaction_transport));
+        let extensions = Arc::new(Registry::new(interaction_transport, extension_runtime));
         for entry in saved_extensions {
             let bytes = match &entry.source {
                 ExtensionSource::File(path) => match tokio::fs::read(path).await {
@@ -190,6 +192,7 @@ impl State {
         let (main_window, open_main) = window::open(main_window_settings());
         let preferences = Preferences::load();
         let torrent_preferences = preferences.torrent().clone();
+        let extension_runtime = preferences.extension_runtime();
         let player_args = preferences.player_args().to_owned();
         let image_cache_bytes = preferences.image_cache_limit().map(CacheLimit::bytes);
         let saved_extensions = preferences.extensions().to_vec();
@@ -210,6 +213,7 @@ impl State {
         let boot = Task::perform(
             Boot::new(
                 torrent_preferences,
+                extension_runtime,
                 player_args,
                 image_cache_bytes,
                 saved_extensions,
@@ -454,6 +458,9 @@ impl State {
                     match &action {
                         PreferenceAction::PlayerArgs(args) => {
                             boot.playback.set_player_args(args.clone());
+                        }
+                        PreferenceAction::ExtensionRuntime(runtime) => {
+                            boot.extensions.set_max_memory(runtime.max_memory_bytes());
                         }
                         PreferenceAction::Torrent(torrent_action) => match torrent_action {
                             TorrentPreferenceAction::Selection(selection) => {

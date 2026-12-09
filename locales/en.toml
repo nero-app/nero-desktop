@@ -71,6 +71,10 @@ load_url_placeholder = "https://example.com/extension.wasm"
 downloading = "Downloading..."
 loaded_label = "Loaded Extensions"
 status_idle = "No extensions loaded"
+runtime_memory_label = "Max Memory per Extension"
+runtime_memory_description = "Linear memory limit in MB for each WASM extension (0 for unlimited)"
+runtime_cache_label = "Compilation Cache"
+runtime_cache_description = "Cache compiled WASM extensions on disk for faster startup (applies on restart)"
 
 [settings.extensions.meta]
 fallback_title = "Extension"

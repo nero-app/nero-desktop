@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 use crate::extensions::CacheLimit;
 use crate::i18n::Language;
 
-pub use self::extensions::ExtensionPreference;
+pub use self::extensions::{ExtensionPreference, ExtensionRuntimePreferences};
 pub use self::torrent::{
     TorrentPreferenceAction, TorrentPreferences, TorrentSelection, TorrentSessionPreferences,
 };
 
-use self::extensions::StoredExtension;
+use self::extensions::{StoredExtension, StoredExtensionRuntimePreferences};
 use self::torrent::StoredTorrentPreferences;
 
 const DEFAULT_IMAGE_CACHE_MB: u64 = 100;
@@ -27,6 +27,7 @@ pub enum PreferenceAction {
     PlayerPath(PathBuf),
     PlayerArgs(String),
     Torrent(TorrentPreferenceAction),
+    ExtensionRuntime(ExtensionRuntimePreferences),
     ImageCacheLimit(Option<CacheLimit>),
 }
 
@@ -36,6 +37,7 @@ pub struct Preferences {
     player_path: Option<PathBuf>,
     player_args: String,
     torrent: TorrentPreferences,
+    extension_runtime: ExtensionRuntimePreferences,
     image_cache_limit: Option<CacheLimit>,
     extensions: Vec<ExtensionPreference>,
 }
@@ -47,6 +49,7 @@ impl Default for Preferences {
             player_path: None,
             player_args: String::new(),
             torrent: TorrentPreferences::default(),
+            extension_runtime: ExtensionRuntimePreferences::default(),
             image_cache_limit: Some(CacheLimit::from_megabytes(DEFAULT_IMAGE_CACHE_MB)),
             extensions: Vec::new(),
         }
@@ -129,6 +132,10 @@ impl Preferences {
         &self.torrent
     }
 
+    pub fn extension_runtime(&self) -> ExtensionRuntimePreferences {
+        self.extension_runtime
+    }
+
     pub fn image_cache_limit(&self) -> Option<CacheLimit> {
         self.image_cache_limit
     }
@@ -157,6 +164,10 @@ impl Preferences {
             }
             PreferenceAction::Torrent(action) => {
                 self.torrent.update(action);
+                None
+            }
+            PreferenceAction::ExtensionRuntime(runtime) => {
+                self.extension_runtime = runtime;
                 None
             }
             PreferenceAction::ImageCacheLimit(limit) => {
@@ -192,6 +203,8 @@ struct StoredPreferences {
     #[serde(default, alias = "media_proxy")]
     torrent: StoredTorrentPreferences,
     #[serde(default)]
+    extension_runtime: StoredExtensionRuntimePreferences,
+    #[serde(default)]
     extensions: Vec<StoredExtension>,
 }
 
@@ -205,6 +218,9 @@ impl From<&Preferences> for StoredPreferences {
                 .image_cache_limit
                 .map_or(0, CacheLimit::megabytes),
             torrent: StoredTorrentPreferences::from(&preferences.torrent),
+            extension_runtime: StoredExtensionRuntimePreferences::from(
+                &preferences.extension_runtime,
+            ),
             extensions: preferences
                 .extensions
                 .iter()
@@ -235,6 +251,7 @@ impl From<StoredPreferences> for Preferences {
             player_path: stored.player_path,
             player_args: stored.player_args,
             torrent: stored.torrent.into(),
+            extension_runtime: stored.extension_runtime.into(),
             image_cache_limit,
             extensions,
         }

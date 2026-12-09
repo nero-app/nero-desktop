@@ -5,6 +5,73 @@ use url::Url;
 
 use crate::extensions::{CacheLimit, ExtensionSource, LoadedExtension, Options};
 
+const DEFAULT_MAX_MEMORY_MB: u64 = 128;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtensionRuntimePreferences {
+    pub max_memory_mb: Option<u64>,
+    pub compilation_cache: bool,
+}
+
+impl Default for ExtensionRuntimePreferences {
+    fn default() -> Self {
+        Self {
+            max_memory_mb: Some(DEFAULT_MAX_MEMORY_MB),
+            compilation_cache: true,
+        }
+    }
+}
+
+impl ExtensionRuntimePreferences {
+    pub fn max_memory_bytes(self) -> Option<usize> {
+        self.max_memory_mb
+            .and_then(|mb| usize::try_from(mb.saturating_mul(1024 * 1024)).ok())
+    }
+}
+
+fn default_max_memory_mb() -> Option<u64> {
+    Some(DEFAULT_MAX_MEMORY_MB)
+}
+
+fn default_compilation_cache() -> bool {
+    true
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct StoredExtensionRuntimePreferences {
+    #[serde(default = "default_max_memory_mb")]
+    max_memory_mb: Option<u64>,
+    #[serde(default = "default_compilation_cache")]
+    compilation_cache: bool,
+}
+
+impl Default for StoredExtensionRuntimePreferences {
+    fn default() -> Self {
+        Self {
+            max_memory_mb: default_max_memory_mb(),
+            compilation_cache: default_compilation_cache(),
+        }
+    }
+}
+
+impl From<&ExtensionRuntimePreferences> for StoredExtensionRuntimePreferences {
+    fn from(preferences: &ExtensionRuntimePreferences) -> Self {
+        Self {
+            max_memory_mb: preferences.max_memory_mb,
+            compilation_cache: preferences.compilation_cache,
+        }
+    }
+}
+
+impl From<StoredExtensionRuntimePreferences> for ExtensionRuntimePreferences {
+    fn from(stored: StoredExtensionRuntimePreferences) -> Self {
+        Self {
+            max_memory_mb: stored.max_memory_mb.filter(|&mb| mb > 0),
+            compilation_cache: stored.compilation_cache,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ExtensionPreference {
     pub source: ExtensionSource,

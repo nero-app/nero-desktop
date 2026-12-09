@@ -3,13 +3,14 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
-use nero_extensions::{ExtensionOptions, WasmExtension, WasmHost};
+use nero_extensions::{ExtensionOptions, WasmExtension, WasmHost, WasmHostConfig};
 use percent_encoding::percent_decode_str;
 use tokio::task::spawn_blocking;
 use url::Url;
 
 use crate::error::{Error, Result};
 use crate::interactions;
+use crate::preferences::ExtensionRuntimePreferences;
 
 use super::keyvalue::FileStoreBackend;
 use super::{cache_key, portal, CacheLimit, ExtensionId, ExtensionMetadata, Options};
@@ -48,16 +49,33 @@ impl LoadedExtension {
 pub struct Registry {
     host: Arc<WasmHost>,
     transport: Arc<interactions::Transport>,
+    max_memory_bytes: RwLock<Option<usize>>,
     loaded: RwLock<BTreeMap<ExtensionId, LoadedExtension>>,
 }
 
 impl Registry {
-    pub fn new(transport: Arc<interactions::Transport>) -> Self {
+    pub fn new(
+        transport: Arc<interactions::Transport>,
+        runtime: ExtensionRuntimePreferences,
+    ) -> Self {
+        let host = WasmHost::new(WasmHostConfig {
+            cache_enabled: runtime.compilation_cache,
+        })
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "falling back to default wasmtime host");
+            WasmHost::default()
+        });
+
         Self {
-            host: Arc::new(WasmHost::default()),
+            host: Arc::new(host),
             transport,
+            max_memory_bytes: RwLock::new(runtime.max_memory_bytes()),
             loaded: RwLock::default(),
         }
+    }
+
+    pub fn set_max_memory(&self, bytes: Option<usize>) {
+        *self.max_memory_bytes.write().unwrap() = bytes;
     }
 
     pub async fn inspect(bytes: Arc<[u8]>) -> Result<Arc<ExtensionMetadata>> {
@@ -130,9 +148,12 @@ impl Registry {
         let interaction = Arc::new(portal::Interaction::new(id.clone(), self.transport.clone()));
         let opener = Arc::new(portal::Opener);
         let callbacks = Arc::new(portal::Callbacks::new(&id));
-        let host_options = ExtensionOptions::default()
+        let mut host_options = ExtensionOptions::default()
             .with_keyvalue(keyvalue.clone())
             .with_portal(interaction, opener, callbacks.clone());
+        if let Some(max_memory) = *self.max_memory_bytes.read().unwrap() {
+            host_options = host_options.with_max_memory(max_memory);
+        }
 
         let host = self.host.clone();
         let extension = spawn_blocking(move || host.load_extension(&bytes, host_options))

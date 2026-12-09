@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use iced::task::Handle;
-use iced::widget::{button, column, container, row, text, text_input};
+use iced::widget::{button, column, container, row, text, text_input, toggler};
 use iced::{Center, Element, Fill, Task};
 use rust_i18n::t;
 
@@ -17,6 +17,7 @@ use crate::extensions::{
 use crate::fetch::Fetch;
 use crate::icons;
 use crate::picker;
+use crate::preferences::{ExtensionRuntimePreferences, PreferenceAction};
 use crate::theme::PALETTE;
 use crate::widgets::extension;
 
@@ -48,6 +49,7 @@ enum Dialog {
 pub struct Extensions {
     registry: Arc<Registry>,
     dialog: Dialog,
+    max_memory_mb: String,
 }
 
 #[derive(Debug, Clone)]
@@ -68,18 +70,28 @@ pub enum Message {
     ClearCache(ExtensionId),
     CacheCleared(Result<()>),
     Unload(ExtensionId),
+    MaxMemoryChanged(String),
+    ApplyMaxMemory,
+    ToggleCompilationCache(bool),
     CloseDialog,
 }
 
 impl Extensions {
-    pub fn new(registry: Arc<Registry>) -> Self {
+    pub fn new(registry: Arc<Registry>, runtime: ExtensionRuntimePreferences) -> Self {
         Self {
             registry,
             dialog: Dialog::None,
+            max_memory_mb: runtime
+                .max_memory_mb
+                .map_or_else(|| String::from("0"), |mb| mb.to_string()),
         }
     }
 
-    pub fn update(&mut self, message: Message) -> Action<Message> {
+    pub fn update(
+        &mut self,
+        message: Message,
+        runtime: ExtensionRuntimePreferences,
+    ) -> Action<Message> {
         match message {
             Message::MetadataLoaded(result) => {
                 if let Dialog::Load(form) = &mut self.dialog {
@@ -226,9 +238,7 @@ impl Extensions {
                             ExtensionSource::File(path) => {
                                 read_extension_file(path.clone()).await?
                             }
-                            ExtensionSource::Url(url) => {
-                                download_extension(url.clone()).await?
-                            }
+                            ExtensionSource::Url(url) => download_extension(url.clone()).await?,
                         };
                         let reloaded = registry.reload(&id, source, bytes, options).await?;
                         Ok(reloaded.id)
@@ -267,6 +277,32 @@ impl Extensions {
                 }
                 Action::Emit(super::Output::ExtensionsChanged)
             }
+            Message::MaxMemoryChanged(value) => {
+                if value.chars().all(|c| c.is_ascii_digit()) {
+                    self.max_memory_mb = value;
+                }
+                Action::None
+            }
+            Message::ApplyMaxMemory => {
+                let max_memory_mb = self
+                    .max_memory_mb
+                    .trim()
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|&mb| mb > 0);
+                Action::emit(super::Output::Preference(
+                    PreferenceAction::ExtensionRuntime(ExtensionRuntimePreferences {
+                        max_memory_mb,
+                        ..runtime
+                    }),
+                ))
+            }
+            Message::ToggleCompilationCache(enabled) => Action::emit(super::Output::Preference(
+                PreferenceAction::ExtensionRuntime(ExtensionRuntimePreferences {
+                    compilation_cache: enabled,
+                    ..runtime
+                }),
+            )),
             Message::CloseDialog => {
                 self.dialog = Dialog::None;
                 Action::None
@@ -294,7 +330,7 @@ impl Extensions {
         Some(overlay(dialog, Message::CloseDialog))
     }
 
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self, runtime: ExtensionRuntimePreferences) -> Element<'_, Message> {
         let extensions = self.registry.values();
         let content = if extensions.is_empty() {
             Element::from(
@@ -320,6 +356,56 @@ impl Extensions {
             )
         };
 
+        let parsed_mb = self
+            .max_memory_mb
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|&mb| mb > 0);
+        let apply_memory = (parsed_mb != runtime.max_memory_mb).then(|| {
+            button(text(t!("settings.app.torrent.apply")).label())
+                .on_press(Message::ApplyMaxMemory)
+                .style(styles::outline_button)
+        });
+
+        let memory_row = row![
+            column![
+                text(t!("settings.extensions.runtime_memory_label")).section(),
+                text(t!("settings.extensions.runtime_memory_description"))
+                    .label()
+                    .color(PALETTE.text_muted),
+            ]
+            .spacing(4)
+            .width(Fill),
+            text_input("0", &self.max_memory_mb)
+                .on_input(Message::MaxMemoryChanged)
+                .on_submit(Message::ApplyMaxMemory)
+                .size(typography::LABEL)
+                .padding([8, 12])
+                .width(120)
+                .style(styles::text_field),
+            apply_memory,
+        ]
+        .align_y(Center)
+        .spacing(12);
+
+        let cache_row = row![
+            column![
+                text(t!("settings.extensions.runtime_cache_label")).section(),
+                text(t!("settings.extensions.runtime_cache_description"))
+                    .label()
+                    .color(PALETTE.text_muted),
+            ]
+            .spacing(4)
+            .width(Fill),
+            toggler(runtime.compilation_cache)
+                .on_toggle(Message::ToggleCompilationCache)
+                .size(24.0)
+                .style(styles::toggle),
+        ]
+        .align_y(Center)
+        .spacing(16);
+
         column![
             row![
                 text(t!("settings.extensions.loaded_label"))
@@ -335,7 +421,11 @@ impl Extensions {
             .align_y(Center)
             .spacing(8),
             divider(),
-            content
+            content,
+            divider(),
+            memory_row,
+            divider(),
+            cache_row,
         ]
         .spacing(16)
         .into()

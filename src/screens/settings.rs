@@ -37,9 +37,10 @@ impl Section {
             SettingsTab::Torrents => {
                 Section::Torrents(torrents::Torrents::new(&preferences.torrent().session))
             }
-            SettingsTab::Extensions => {
-                Section::Extensions(Box::new(extensions::Extensions::new(extensions)))
-            }
+            SettingsTab::Extensions => Section::Extensions(Box::new(extensions::Extensions::new(
+                extensions,
+                preferences.extension_runtime(),
+            ))),
         }
     }
 
@@ -92,9 +93,9 @@ impl Settings {
             (Section::Torrents(section), Message::Torrents(message)) => section
                 .update(message, &preferences.torrent().session)
                 .map(Message::Torrents),
-            (Section::Extensions(section), Message::Extensions(message)) => {
-                section.update(message).map(Message::Extensions)
-            }
+            (Section::Extensions(section), Message::Extensions(message)) => section
+                .update(message, preferences.extension_runtime())
+                .map(Message::Extensions),
             _ => Action::None,
         }
     }
@@ -133,7 +134,9 @@ impl Settings {
                 )
                 .map(Message::App),
             Section::Torrents(section) => section.view(preferences.torrent()).map(Message::Torrents),
-            Section::Extensions(section) => section.view().map(Message::Extensions),
+            Section::Extensions(section) => section
+                .view(preferences.extension_runtime())
+                .map(Message::Extensions),
         };
 
         let content = column![body].padding(scroll_padding());
