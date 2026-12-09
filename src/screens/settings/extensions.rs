@@ -63,6 +63,8 @@ pub enum Message {
     ConfirmLoad,
     LoadFinished(Result<()>),
     Open(ExtensionId),
+    Reload(ExtensionId),
+    ReloadFinished(Result<ExtensionId>),
     ClearCache(ExtensionId),
     CacheCleared(Result<()>),
     Unload(ExtensionId),
@@ -211,6 +213,39 @@ impl Extensions {
                 self.dialog = Dialog::Info(id);
                 Action::None
             }
+            Message::Reload(id) => {
+                let Some(extension) = self.registry.get(&id) else {
+                    return Action::None;
+                };
+                let registry = self.registry.clone();
+                let source = extension.source.clone();
+                let options = extension.options.clone();
+                Action::run(Task::perform(
+                    async move {
+                        let (_, bytes) = match &source {
+                            ExtensionSource::File(path) => {
+                                read_extension_file(path.clone()).await?
+                            }
+                            ExtensionSource::Url(url) => {
+                                download_extension(url.clone()).await?
+                            }
+                        };
+                        let reloaded = registry.reload(&id, source, bytes, options).await?;
+                        Ok(reloaded.id)
+                    },
+                    Message::ReloadFinished,
+                ))
+            }
+            Message::ReloadFinished(Ok(id)) => {
+                if matches!(self.dialog, Dialog::Info(_)) {
+                    self.dialog = Dialog::Info(id);
+                }
+                Action::Emit(super::Output::ExtensionsChanged)
+            }
+            Message::ReloadFinished(Err(error)) => {
+                tracing::error!(%error, "failed to reload extension");
+                Action::None
+            }
             Message::ClearCache(id) => {
                 let Some(extension) = self.registry.get(&id) else {
                     return Action::None;
@@ -247,6 +282,7 @@ impl Extensions {
 
                 Element::from(extension::info_dialog(
                     &extension,
+                    Some(Message::Reload(id.clone())),
                     Some(Message::ClearCache(id.clone())),
                     Message::CloseDialog,
                 ))

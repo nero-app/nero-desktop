@@ -149,6 +149,7 @@ fn panels<'a, Message: 'a>(
 
 pub fn info_dialog<Message>(
     extension: &LoadedExtension,
+    on_reload: Option<Message>,
     on_clear_cache: Option<Message>,
     on_close: Message,
 ) -> Container<'static, Message>
@@ -161,6 +162,19 @@ where
         Some(limit) => limit.to_string(),
         None => t!("common.unlimited").to_string(),
     };
+
+    let reload = on_reload.map(|message| {
+        button(
+            text(t!("settings.extensions.options.reload"))
+                .body()
+                .center()
+                .width(Fill),
+        )
+        .on_press(message)
+        .width(Fill)
+        .padding(10)
+        .style(styles::outline_button)
+    });
 
     let clear = on_clear_cache.map(|message| {
         button(
@@ -186,6 +200,7 @@ where
             text(limit).body()
         ),
         space().height(Fill),
+        reload,
         clear,
     ]
     .spacing(16)

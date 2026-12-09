@@ -220,7 +220,7 @@ impl Series {
     pub fn overlay(&self) -> Option<Element<'_, Message>> {
         if self.showing_extension {
             return Some(overlay(
-                extension::info_dialog(&self.extension, None, Message::CloseDialog),
+                extension::info_dialog(&self.extension, None, None, Message::CloseDialog),
                 Message::CloseDialog,
             ));
         }

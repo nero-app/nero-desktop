@@ -77,6 +77,36 @@ impl Registry {
         bytes: Arc<[u8]>,
         options: Options,
     ) -> Result<LoadedExtension> {
+        let entry = self.build_entry(source, bytes, options, None).await?;
+        let mut loaded = self.loaded.write().unwrap();
+        if loaded.contains_key(&entry.id) {
+            return Err(Error::ExtensionAlreadyLoaded(entry.id.to_string()));
+        }
+        loaded.insert(entry.id.clone(), entry.clone());
+        Ok(entry)
+    }
+
+    pub async fn reload(
+        &self,
+        id: &ExtensionId,
+        source: ExtensionSource,
+        bytes: Arc<[u8]>,
+        options: Options,
+    ) -> Result<LoadedExtension> {
+        let entry = self.build_entry(source, bytes, options, Some(id)).await?;
+        let mut loaded = self.loaded.write().unwrap();
+        loaded.remove(id);
+        loaded.insert(entry.id.clone(), entry.clone());
+        Ok(entry)
+    }
+
+    async fn build_entry(
+        &self,
+        source: ExtensionSource,
+        bytes: Arc<[u8]>,
+        options: Options,
+        replacing: Option<&ExtensionId>,
+    ) -> Result<LoadedExtension> {
         let inspect_bytes = bytes.clone();
         let metadata = spawn_blocking(move || {
             WasmHost::inspect(&inspect_bytes)
@@ -86,7 +116,7 @@ impl Registry {
         .map_err(|error| Error::task("inspect component", error))??;
         let id = ExtensionId::try_from(&metadata)?;
 
-        if self.contains(&id) {
+        if replacing != Some(&id) && self.contains(&id) {
             return Err(Error::ExtensionAlreadyLoaded(id.to_string()));
         }
 
@@ -110,18 +140,14 @@ impl Registry {
             .map_err(|error| Error::task("load component", error))?
             .map_err(|error| Error::extension("load component", error))?;
 
-        let entry = LoadedExtension {
-            id: id.clone(),
+        Ok(LoadedExtension {
+            id,
             source,
             options,
             extension: Arc::new(extension),
             keyvalue,
             callbacks,
-        };
-
-        self.loaded.write().unwrap().insert(id, entry.clone());
-
-        Ok(entry)
+        })
     }
 
     pub fn remove(&self, id: &ExtensionId) -> Option<LoadedExtension> {
