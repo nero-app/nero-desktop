@@ -60,6 +60,7 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 toml = "1.1.6"
 url = "2.5.8"
+uuid = { version = "1.16.0", features = ["v4"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 tray-icon = "0.28.0"
