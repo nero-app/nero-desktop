@@ -125,7 +125,7 @@ dependencies = [
 [[package]]
 name = "anifile"
 version = "0.1.0"
-source = "git+https://github.com/dacchidocchi/anifile.git?rev=6ba8ae7#6ba8ae7858165ef283b2bf94efcca94a32254868"
+source = "git+https://github.com/dacchidocchi/anifile.git?rev=4b84682#4b84682bd0eccd3294b6d9e0640b63b738a6bf40"
 dependencies = [
  "anitomy",
  "strsim",

@@ -32,7 +32,7 @@ nero-extensions = { git = "https://github.com/nero-app/libnero.git", rev = "69e1
 nero-media-proxy = { git = "https://github.com/nero-app/libnero.git", rev = "69e17d2", features = [
     "torrent-librqbit",
 ] }
-anifile = { git = "https://github.com/dacchidocchi/anifile.git", rev = "6ba8ae7" }
+anifile = { git = "https://github.com/dacchidocchi/anifile.git", rev = "4b84682" }
 librqbit = "9.1.0"
 anyhow = "1.0.104"
 
