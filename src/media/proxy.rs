@@ -14,15 +14,21 @@ use super::torrent::{
     DynamicTorrentBackend, TorrentResolver, TorrentResolverHandle, TorrentSettings,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PlaybackStats {
     pub title: String,
-    pub stats: MediaStats,
+    pub series_title: String,
+    pub thumbnail: Option<iced::widget::image::Handle>,
+    pub file_name: Option<String>,
+    pub stats: Option<MediaStats>,
+    pub error: Option<String>,
 }
 
 struct ActivePlayback {
     resource_id: String,
     title: String,
+    series_title: String,
+    thumbnail: Option<iced::widget::image::Handle>,
     is_torrent: bool,
 }
 
@@ -73,6 +79,7 @@ impl MediaProxy {
         &self,
         resource: Resource,
         resolver: TorrentResolver,
+        thumbnail: Option<iced::widget::image::Handle>,
     ) -> Result<MediaReference> {
         let mut active_playback = self.active_playback.lock().await;
         let is_torrent = matches!(&resource, Resource::Torrent(_));
@@ -86,15 +93,15 @@ impl MediaProxy {
         }
 
         let resource_id = Uuid::new_v4().to_string();
-        let title = format!(
-            "{} · Ep. {}",
-            resolver.series.titles.canonical, resolver.episode_number
-        );
+        let series_title = resolver.series.titles.canonical.clone();
+        let title = format!("{series_title} · Ep. {}", resolver.episode_number);
         self.resolver.set(Arc::new(resolver)).await;
         let reference = self.inner.register(resource_id.clone(), resource).await;
         *active_playback = Some(ActivePlayback {
             resource_id,
             title,
+            series_title,
+            thumbnail,
             is_torrent,
         });
 
@@ -108,14 +115,46 @@ impl MediaProxy {
         }
     }
 
+    pub fn clear_playback_error(&self) {
+        self.resolver.clear_error();
+    }
+
     pub async fn playback_stats(&self) -> Option<PlaybackStats> {
-        let (resource_id, title) = {
+        let error = self.resolver.last_error();
+        let active = {
             let active_playback = self.active_playback.lock().await;
-            let active = active_playback.as_ref()?;
-            (active.resource_id.clone(), active.title.clone())
+            active_playback.as_ref().map(|a| {
+                (
+                    a.resource_id.clone(),
+                    a.title.clone(),
+                    a.series_title.clone(),
+                    a.thumbnail.clone(),
+                )
+            })
         };
-        let stats = self.inner.stats(&resource_id).await?;
-        Some(PlaybackStats { title, stats })
+        let (resource_id, title, series_title, thumbnail) = match active {
+            Some(info) => info,
+            None => {
+                let error = error?;
+                return Some(PlaybackStats {
+                    title: String::new(),
+                    series_title: String::new(),
+                    thumbnail: None,
+                    file_name: None,
+                    stats: None,
+                    error: Some(error),
+                });
+            }
+        };
+        let stats = self.inner.stats(&resource_id).await;
+        Some(PlaybackStats {
+            title,
+            series_title,
+            thumbnail,
+            file_name: self.resolver.selected_file(),
+            stats,
+            error,
+        })
     }
 
     pub async fn configure(&self, preferences: TorrentPreferences) -> Result<()> {

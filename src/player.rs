@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use nero_extensions::types::{MediaResource, Series};
-use nero_extensions::WasmExtension;
 use nero_media_proxy::resources::Resource;
 use nero_media_proxy::torrent::TorrentSource;
 use tokio::process::Command;
@@ -37,13 +36,15 @@ impl Playback {
             .unwrap_or_else(|error| error.into_inner()) = args;
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn play(
         &self,
         player_path: PathBuf,
         media: MediaResource,
-        extension: Arc<WasmExtension>,
+        extension: crate::extensions::LoadedExtension,
         series: Series,
         episode_number: u32,
+        thumbnail: Option<iced::widget::image::Handle>,
         max_episode: Option<u32>,
     ) -> Result<()> {
         let resource = match media {
@@ -52,13 +53,16 @@ impl Playback {
         };
 
         let resolver = TorrentResolver {
-            searcher: ExtensionSearcher(extension),
-            series,
+            searcher: ExtensionSearcher(extension.extension.clone()),
+            series: series.clone(),
             episode_number,
             max_episode,
         };
 
-        let reference = self.media_proxy.register_playback(resource, resolver).await?;
+        let reference = self
+            .media_proxy
+            .register_playback(resource, resolver, thumbnail)
+            .await?;
         let url = reference
             .resolve(&self.proxy_base)
             .map_err(|error| Error::Url(error.to_string()))?;
@@ -96,7 +100,13 @@ pub struct Player {
 }
 
 impl Player {
-    fn play(&self, player_path: &Path, args: &str, url: &str, media_proxy: MediaProxy) -> Result<()> {
+    fn play(
+        &self,
+        player_path: &Path,
+        args: &str,
+        url: &str,
+        media_proxy: MediaProxy,
+    ) -> Result<()> {
         let mut current = self.current.lock().map_err(|_| Error::PlayerLockPoisoned)?;
 
         if let Some(cancel) = current.take() {

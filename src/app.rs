@@ -26,6 +26,7 @@ use crate::preferences::{
 use crate::screens::{home, logs, search, series, settings, tracker, Action, Route, SettingsTab};
 use crate::server::Server;
 use crate::tray::PlaybackTray;
+use crate::widgets::playback_bar::{self, playback_bar};
 use crate::widgets::toolbar::{self, Link};
 
 enum Screen {
@@ -141,13 +142,17 @@ pub struct State {
     search_query: String,
     interactions: interactions::InteractionState,
     tray: Option<PlaybackTray>,
+    active_playback: Option<PlaybackStats>,
+    playback_bar_visible: bool,
 }
 
 pub enum Message {
     Booted(Result<Boot>),
     MediaConfigured(Result<PreferenceAction>),
     PollPlaybackStats,
-    PlaybackStats(Option<PlaybackStats>),
+    PlaybackStats(Option<Box<PlaybackStats>>),
+    StopPlayback,
+    PlaybackBarHidden,
     PlaybackStopped,
     ImageCacheCleared(Result<()>),
     CallbackReceived(String),
@@ -208,6 +213,8 @@ impl State {
             search_query: String::new(),
             interactions,
             tray: None,
+            active_playback: None,
+            playback_bar_visible: false,
         };
 
         let boot = Task::perform(
@@ -268,21 +275,52 @@ impl State {
                     }
                     let media_proxy = boot.media_proxy.clone();
                     return Task::perform(
-                        async move { media_proxy.playback_stats().await },
+                        async move { media_proxy.playback_stats().await.map(Box::new) },
                         Message::PlaybackStats,
                     );
                 }
                 return Task::none();
             }
-            Message::PlaybackStats(Some(playback)) => {
-                match &mut self.tray {
-                    Some(tray) => tray.update(&playback.title, &playback.stats),
-                    None => self.tray = PlaybackTray::new(&playback.title, &playback.stats),
+            Message::PlaybackStats(Some(mut playback)) => {
+                if let Some(stats) = &playback.stats {
+                    match &mut self.tray {
+                        Some(tray) => tray.update(&playback.title, stats),
+                        None => self.tray = PlaybackTray::new(&playback.title, stats),
+                    }
+                } else {
+                    self.tray = None;
+                }
+                if playback.series_title.is_empty() {
+                    if let Some(previous) = &self.active_playback {
+                        playback.series_title = previous.series_title.clone();
+                        playback.thumbnail = previous.thumbnail.clone();
+                    }
+                }
+                self.active_playback = Some(*playback);
+                self.playback_bar_visible = true;
+                return Task::none();
+            }
+            Message::StopPlayback => {
+                self.tray = None;
+                self.playback_bar_visible = false;
+                if let Status::Ready(boot) = &self.status {
+                    boot.media_proxy.clear_playback_error();
+                    let playback = boot.playback.clone();
+                    return Task::perform(async move { playback.stop().await }, |()| {
+                        Message::PlaybackStopped
+                    });
+                }
+                return Task::none();
+            }
+            Message::PlaybackBarHidden => {
+                if !self.playback_bar_visible {
+                    self.active_playback = None;
                 }
                 return Task::none();
             }
             Message::PlaybackStats(None) | Message::PlaybackStopped => {
                 self.tray = None;
+                self.playback_bar_visible = false;
                 return Task::none();
             }
             Message::CallbackReceived(uri) => {
@@ -601,10 +639,22 @@ impl State {
                     SettingsTab::Extensions => Link::Extensions,
                 }),
             };
-            main_layout(
-                toolbar::toolbar(active, &self.search_query).map(Message::Toolbar),
-                screen,
-            )
+            let bar = self.active_playback.as_ref().map(|playback| {
+                playback_bar(self.playback_bar_visible, playback).map(|msg| match msg {
+                    playback_bar::Message::Stop => Message::StopPlayback,
+                    playback_bar::Message::Hidden => Message::PlaybackBarHidden,
+                })
+            });
+
+            iced::widget::column![
+                main_layout(
+                    toolbar::toolbar(active, &self.search_query).map(Message::Toolbar),
+                    screen,
+                ),
+                bar,
+            ]
+            .width(Fill)
+            .height(Fill)
             .into()
         } else {
             screen

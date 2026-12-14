@@ -267,8 +267,13 @@ impl Episodes {
         player_path: PathBuf,
     ) -> Task<Message> {
         let playback = self.playback.clone();
-        let extension = self.extension.extension.clone();
+        let extension = self.extension.clone();
         let series = self.series.clone();
+        let thumbnail = self
+            .series
+            .poster_resource
+            .as_ref()
+            .and_then(|resource| self.images.handle(resource));
         let max_episode = (!self.episodes.can_load_more())
             .then(|| {
                 self.episodes
@@ -287,6 +292,7 @@ impl Episodes {
                         extension,
                         series,
                         episode_number,
+                        thumbnail,
                         max_episode,
                     )
                     .await
