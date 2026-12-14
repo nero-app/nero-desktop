@@ -35,6 +35,7 @@ struct LoadForm {
 
 struct UrlForm {
     url: String,
+    headers: Vec<(String, String)>,
     problem: Option<Error>,
     operation: Option<Handle>,
 }
@@ -59,6 +60,10 @@ pub enum Message {
     Picked(Option<PathBuf>),
     OpenUrlDialog,
     UrlChanged(String),
+    AddUrlHeader,
+    UrlHeaderNameChanged(usize, String),
+    UrlHeaderValueChanged(usize, String),
+    RemoveUrlHeader(usize),
     ConfirmUrl,
     SourceReady(Result<(ExtensionSource, Arc<[u8]>)>),
     MaxCacheSizeChanged(u64),
@@ -109,6 +114,7 @@ impl Extensions {
             Message::OpenUrlDialog => {
                 self.dialog = Dialog::Url(UrlForm {
                     url: String::new(),
+                    headers: Vec::new(),
                     problem: None,
                     operation: None,
                 });
@@ -118,6 +124,40 @@ impl Extensions {
                 if let Dialog::Url(form) = &mut self.dialog {
                     form.url = url;
                     form.problem = None;
+                }
+                Action::None
+            }
+            Message::AddUrlHeader => {
+                if let Dialog::Url(form) = &mut self.dialog {
+                    form.headers.push((String::new(), String::new()));
+                    form.problem = None;
+                }
+                Action::None
+            }
+            Message::UrlHeaderNameChanged(index, name) => {
+                if let Dialog::Url(form) = &mut self.dialog {
+                    if let Some(header) = form.headers.get_mut(index) {
+                        header.0 = name;
+                        form.problem = None;
+                    }
+                }
+                Action::None
+            }
+            Message::UrlHeaderValueChanged(index, value) => {
+                if let Dialog::Url(form) = &mut self.dialog {
+                    if let Some(header) = form.headers.get_mut(index) {
+                        header.1 = value;
+                        form.problem = None;
+                    }
+                }
+                Action::None
+            }
+            Message::RemoveUrlHeader(index) => {
+                if let Dialog::Url(form) = &mut self.dialog {
+                    if index < form.headers.len() {
+                        form.headers.remove(index);
+                        form.problem = None;
+                    }
                 }
                 Action::None
             }
@@ -136,9 +176,28 @@ impl Extensions {
                         return Action::None;
                     }
                 };
+                let mut headers = reqwest::header::HeaderMap::new();
+                for (raw_name, raw_value) in &form.headers {
+                    let name = raw_name.trim();
+                    let value = raw_value.trim();
+                    if name.is_empty() && value.is_empty() {
+                        continue;
+                    }
+                    let Ok(header_name) = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+                    else {
+                        form.problem = Some(Error::Url(format!("invalid header name: {name}")));
+                        return Action::None;
+                    };
+                    let Ok(header_value) = reqwest::header::HeaderValue::from_str(value) else {
+                        form.problem = Some(Error::Url(format!("invalid header value for {name}")));
+                        return Action::None;
+                    };
+                    headers.append(header_name, header_value);
+                }
                 form.problem = None;
                 let (download, handle) =
-                    Task::perform(download_extension(url), Message::SourceReady).abortable();
+                    Task::perform(download_extension(url, headers), Message::SourceReady)
+                        .abortable();
                 form.operation = Some(handle.abort_on_drop());
                 Action::run(download)
             }
@@ -238,7 +297,10 @@ impl Extensions {
                             ExtensionSource::File(path) => {
                                 read_extension_file(path.clone()).await?
                             }
-                            ExtensionSource::Url(url) => download_extension(url.clone()).await?,
+                            ExtensionSource::Url(url) => {
+                                download_extension(url.clone(), reqwest::header::HeaderMap::new())
+                                    .await?
+                            }
                         };
                         let reloaded = registry.reload(&id, source, bytes, options).await?;
                         Ok(reloaded.id)
@@ -445,6 +507,66 @@ fn url_dialog(form: &UrlForm) -> Element<'_, Message> {
         .padding([8, 12])
         .style(styles::text_field);
 
+    let header_rows = form.headers.iter().enumerate().fold(
+        column![].spacing(8),
+        |col, (index, (name, value))| {
+            let name_placeholder = match t!("settings.extensions.load_url_header_name") {
+                std::borrow::Cow::Borrowed(text) => text,
+                std::borrow::Cow::Owned(_) => "Header",
+            };
+            let value_placeholder = match t!("settings.extensions.load_url_header_value") {
+                std::borrow::Cow::Borrowed(text) => text,
+                std::borrow::Cow::Owned(_) => "Value",
+            };
+            col.push(
+                row![
+                    text_input(name_placeholder, name)
+                        .on_input(move |v| Message::UrlHeaderNameChanged(index, v))
+                        .padding([6, 10])
+                        .width(iced::FillPortion(2))
+                        .style(styles::text_field),
+                    text_input(value_placeholder, value)
+                        .on_input(move |v| Message::UrlHeaderValueChanged(index, v))
+                        .padding([6, 10])
+                        .width(iced::FillPortion(3))
+                        .style(styles::text_field),
+                    button(crate::icons::x().size(14).color(PALETTE.text))
+                        .padding(6)
+                        .style(styles::bare_button)
+                        .on_press(Message::RemoveUrlHeader(index)),
+                ]
+                .spacing(6)
+                .align_y(iced::Alignment::Center),
+            )
+        },
+    );
+
+    let headers_list: Element<'_, Message> = if form.headers.is_empty() {
+        column![].into()
+    } else if form.headers.len() > 4 {
+        iced::widget::scrollable(header_rows)
+            .height(168)
+            .direction(crate::components::layout::vertical_scroll())
+            .style(styles::thin_scrollable)
+            .into()
+    } else {
+        header_rows.into()
+    };
+
+    let headers_section = column![
+        row![
+            text(t!("settings.extensions.load_url_headers")).hint(),
+            iced::widget::space::horizontal(),
+            button(text(t!("settings.extensions.load_url_add_header")).hint())
+                .padding([4, 8])
+                .style(styles::outline_button)
+                .on_press_maybe((!busy).then_some(Message::AddUrlHeader)),
+        ]
+        .align_y(iced::Alignment::Center),
+        headers_list,
+    ]
+    .spacing(8);
+
     let problem = form.problem.as_ref().map(|error| {
         text(error.to_string())
             .caption()
@@ -471,12 +593,13 @@ fn url_dialog(form: &UrlForm) -> Element<'_, Message> {
         column![
             text(t!("settings.extensions.load_url_title")).section(),
             input,
+            headers_section,
             problem,
             container(actions).align_right(Fill),
         ]
         .spacing(16),
     )
-    .width(420)
+    .width(460)
     .padding(24)
     .style(|_| container::Style {
         background: Some(PALETTE.surface.into()),
@@ -497,9 +620,13 @@ async fn read_extension_file(file_path: PathBuf) -> Result<(ExtensionSource, Arc
     Ok((ExtensionSource::File(canonical), Arc::from(bytes)))
 }
 
-async fn download_extension(url: url::Url) -> Result<(ExtensionSource, Arc<[u8]>)> {
+async fn download_extension(
+    url: url::Url,
+    headers: reqwest::header::HeaderMap,
+) -> Result<(ExtensionSource, Arc<[u8]>)> {
     let response = reqwest::Client::new()
         .get(url.as_str())
+        .headers(headers)
         .send()
         .await
         .map_err(|error| Error::http("downloading extension", error))?
