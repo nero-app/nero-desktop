@@ -140,6 +140,9 @@ impl Series {
     pub fn update(&mut self, message: Message, player_path: Option<&Path>) -> Action<Message> {
         match message {
             Message::SeriesLoaded(result) => {
+                if let Ok(series) = &result {
+                    self.episodes.set_series(series.clone());
+                }
                 let load_image = result
                     .as_ref()
                     .ok()

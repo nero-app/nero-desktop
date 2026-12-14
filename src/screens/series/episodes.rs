@@ -73,6 +73,10 @@ impl Episodes {
         (episodes, load)
     }
 
+    pub fn set_series(&mut self, series: Series) {
+        self.series = series;
+    }
+
     pub fn update(&mut self, message: Message, player_path: Option<&Path>) -> Action<Message> {
         match message {
             Message::Loaded(result) => {
