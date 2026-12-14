@@ -70,6 +70,17 @@ pub enum Message {
     Scrolled(Viewport),
 }
 
+impl Message {
+    pub fn starts_playback(&self) -> bool {
+        matches!(
+            self,
+            Self::Episodes(
+                episodes::Message::VideoSelected(_) | episodes::Message::PlayerStarted(Ok(()))
+            )
+        )
+    }
+}
+
 impl Series {
     pub fn new(
         playback: Playback,

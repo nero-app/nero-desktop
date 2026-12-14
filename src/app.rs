@@ -144,6 +144,7 @@ pub struct State {
     tray: Option<PlaybackTray>,
     active_playback: Option<PlaybackStats>,
     playback_bar_visible: bool,
+    polling_playback: bool,
 }
 
 pub enum Message {
@@ -215,6 +216,7 @@ impl State {
             tray: None,
             active_playback: None,
             playback_bar_visible: false,
+            polling_playback: false,
         };
 
         let boot = Task::perform(
@@ -303,6 +305,7 @@ impl State {
             Message::StopPlayback => {
                 self.tray = None;
                 self.playback_bar_visible = false;
+                self.polling_playback = false;
                 if let Status::Ready(boot) = &self.status {
                     boot.media_proxy.clear_playback_error();
                     let playback = boot.playback.clone();
@@ -321,6 +324,7 @@ impl State {
             Message::PlaybackStats(None) | Message::PlaybackStopped => {
                 self.tray = None;
                 self.playback_bar_visible = false;
+                self.polling_playback = false;
                 return Task::none();
             }
             Message::CallbackReceived(uri) => {
@@ -397,9 +401,14 @@ impl State {
             (Screen::Tracker(screen), Message::Tracker(message)) => {
                 screen.update(message).map(Message::Tracker)
             }
-            (Screen::Series(screen), Message::Series(message)) => screen
-                .update(message, self.preferences.player_path())
-                .map(Message::Series),
+            (Screen::Series(screen), Message::Series(message)) => {
+                if message.starts_playback() {
+                    self.polling_playback = true;
+                }
+                screen
+                    .update(message, self.preferences.player_path())
+                    .map(Message::Series)
+            }
             _ => Action::None,
         };
 
@@ -589,7 +598,7 @@ impl State {
         } else {
             Subscription::none()
         };
-        let stats_poll = if matches!(self.status, Status::Ready(_)) {
+        let stats_poll = if matches!(self.status, Status::Ready(_)) && self.polling_playback {
             iced::time::every(Duration::from_secs(1)).map(|_| Message::PollPlaybackStats)
         } else {
             Subscription::none()
