@@ -10,7 +10,7 @@ use crate::components::styles;
 use crate::components::typography::{self, TextExt};
 use crate::error::{Error, Result};
 use crate::extensions::{ExtensionId, LoadedExtension, Registry};
-use crate::images::Images;
+use crate::images::{self, Images};
 use crate::pagination::{Paginated, LOAD_MORE_MARGIN};
 use crate::screens::{Action, Route};
 use crate::theme::PALETTE;
@@ -72,6 +72,8 @@ pub enum Message {
     Retry(Id, ExtensionId),
     StatusSelected(WatchStatus),
     EntriesLoaded(Id, ExtensionId, Result<EntriesPage>),
+    ImageVisible(nero_extensions::types::MediaResource),
+    ImageHidden(nero_extensions::types::MediaResource),
     ImagesLoaded,
     Open(LoadedExtension, Box<nero_extensions::types::Series>),
 }
@@ -133,6 +135,13 @@ impl Tracker {
 
                 Action::run(extension.load(self.status, self.load_id.clone(), cursor))
             }
+            Message::ImageVisible(resource) => {
+                Action::run(self.images.acquire(resource, Message::ImagesLoaded))
+            }
+            Message::ImageHidden(resource) => {
+                self.images.release(&resource);
+                Action::None
+            }
             Message::ImagesLoaded => Action::None,
             Message::StatusSelected(status) => {
                 if status == self.status {
@@ -154,17 +163,10 @@ impl Tracker {
                     return Action::None;
                 };
 
-                let images = self.images.load_all(
-                    result
-                        .iter()
-                        .flat_map(|page| page.items.iter())
-                        .filter_map(|entry| entry.series.poster_resource.clone()),
-                    Message::ImagesLoaded,
-                );
                 extension.task = None;
                 extension.entries.loaded(result);
 
-                Action::run(images)
+                Action::None
             }
             Message::Open(extension, series) => {
                 Action::Navigate(Route::Series { extension, series })
@@ -256,13 +258,19 @@ impl Tracker {
                 .into()
         } else {
             let cards = grid(entries.into_iter().map(|(extension, series)| {
-                series_card(
+                let card = series_card(
                     series,
                     series
                         .poster_resource
                         .as_ref()
                         .and_then(|resource| self.images.handle(resource)),
                     Message::Open(extension.clone(), Box::new(series.clone())),
+                );
+                images::observed(
+                    card,
+                    series.poster_resource.as_ref(),
+                    Message::ImageVisible,
+                    Message::ImageHidden,
                 )
             }))
             .columns(4)

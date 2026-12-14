@@ -3,17 +3,20 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use blake3::{Hash, Hasher};
-use iced::widget::image;
-use iced::Task;
+use iced::widget::{image, sensor};
+use iced::{Element, Pixels, Task};
 use nero_extensions::types::MediaResource;
 use reqwest::header::CACHE_CONTROL;
 use reqwest::Client;
+use tokio::sync::Semaphore;
 
 use crate::error::{Error, Result};
 use crate::file_store::FileStore;
 
 const DEFAULT_TTL_MS: u32 = 7 * 24 * 60 * 60 * 1000;
 const MAX_TTL_MS: u32 = 30 * 24 * 60 * 60 * 1000;
+const MAX_CONCURRENT_LOADS: usize = 6;
+const SENSOR_ANTICIPATE_PX: f32 = 200.0;
 
 #[derive(Clone)]
 struct DiskCache {
@@ -46,12 +49,16 @@ impl DiskCache {
             .map_err(|error| Error::storage("clear image cache", error))
     }
 
-    async fn get(&self, hash: Hash) -> Option<Vec<u8>> {
+    async fn get_decoded(&self, hash: Hash) -> Option<image::Handle> {
         let store = self.store.clone();
         let key = hash.to_hex().to_string();
 
-        match tokio::task::spawn_blocking(move || store.get(&key)).await {
-            Ok(Ok(bytes)) => bytes,
+        match tokio::task::spawn_blocking(move || {
+            store.get(&key).map(|opt| opt.map(decode_to_handle))
+        })
+        .await
+        {
+            Ok(Ok(handle)) => handle,
             Ok(Err(error)) => {
                 tracing::warn!(%error, "failed to read image from disk cache");
                 None
@@ -63,18 +70,29 @@ impl DiskCache {
         }
     }
 
-    async fn insert(&self, hash: Hash, bytes: Vec<u8>, ttl_ms: u32) {
+    async fn insert_and_decode(
+        &self,
+        hash: Hash,
+        bytes: Vec<u8>,
+        ttl_ms: Option<u32>,
+    ) -> image::Handle {
         let store = self.store.clone();
         let key = hash.to_hex().to_string();
-        let write = tokio::task::spawn_blocking(move || store.set(&key, bytes, Some(ttl_ms))).await;
-
-        match write {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "failed to write image to disk cache");
+        match tokio::task::spawn_blocking(move || {
+            let handle = decode_to_handle(bytes.clone());
+            if let Some(ttl_ms) = ttl_ms {
+                if let Err(error) = store.set(&key, bytes, Some(ttl_ms)) {
+                    tracing::warn!(%error, "failed to write image to disk cache");
+                }
             }
+            handle
+        })
+        .await
+        {
+            Ok(handle) => handle,
             Err(error) => {
-                tracing::warn!(%error, "image disk cache task failed");
+                tracing::warn!(%error, "image decode task failed");
+                image::Handle::from_bytes(Vec::new())
             }
         }
     }
@@ -85,12 +103,41 @@ pub struct Images {
     client: Client,
     cache: DiskCache,
     entries: Arc<Mutex<HashMap<Hash, Entry>>>,
+    permits: Arc<Semaphore>,
 }
 
-enum Entry {
+struct Entry {
+    refs: usize,
+    state: EntryState,
+}
+
+enum EntryState {
     Loading,
     Loaded(image::Handle),
     Failed,
+}
+
+pub fn observed<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    resource: Option<&MediaResource>,
+    on_show: impl Fn(MediaResource) -> Message + 'a,
+    on_hide: impl Fn(MediaResource) -> Message + 'a,
+) -> Element<'a, Message> {
+    let Some(resource) = resource else {
+        return content.into();
+    };
+    let Some(key) = hash(resource) else {
+        return content.into();
+    };
+    let show_resource = resource.clone();
+    let hide_message = on_hide(resource.clone());
+
+    sensor(content)
+        .key(key)
+        .anticipate(Pixels(SENSOR_ANTICIPATE_PX))
+        .on_show(move |_| on_show(show_resource.clone()))
+        .on_hide(hide_message)
+        .into()
 }
 
 impl Images {
@@ -99,6 +146,7 @@ impl Images {
             client,
             cache: DiskCache::new(cache_dir, max_bytes).await?,
             entries: Arc::new(Mutex::new(HashMap::new())),
+            permits: Arc::new(Semaphore::new(MAX_CONCURRENT_LOADS)),
         })
     }
 
@@ -106,12 +154,16 @@ impl Images {
         self.cache.set_max_bytes(max_bytes);
     }
 
-    pub async fn clear_cache(&self) -> Result<()> {
-        self.cache.clear().await?;
+    pub fn clear_memory(&self) {
         self.entries
             .lock()
             .expect("image cache lock poisoned")
             .clear();
+    }
+
+    pub async fn clear_cache(&self) -> Result<()> {
+        self.cache.clear().await?;
+        self.clear_memory();
         Ok(())
     }
 
@@ -119,23 +171,30 @@ impl Images {
     where
         Message: Clone + Send + 'static,
     {
-        self.load_all([resource], loaded)
+        self.acquire(resource, loaded)
     }
 
-    pub fn load_all<Message>(
-        &self,
-        resources: impl IntoIterator<Item = MediaResource>,
-        loaded: Message,
-    ) -> Task<Message>
+    pub fn acquire<Message>(&self, resource: MediaResource, loaded: Message) -> Task<Message>
     where
         Message: Clone + Send + 'static,
     {
-        Task::batch(resources.into_iter().filter_map(|resource| {
-            self.start(resource).map(|task| {
-                let loaded = loaded.clone();
-                task.map(move |_| loaded.clone())
-            })
-        }))
+        match self.start(resource) {
+            Some(task) => task.map(move |_| loaded.clone()),
+            None => Task::none(),
+        }
+    }
+
+    pub fn release(&self, resource: &MediaResource) {
+        let Some(hash) = hash(resource) else {
+            return;
+        };
+        let mut entries = self.entries.lock().expect("image cache lock poisoned");
+        if let Some(entry) = entries.get_mut(&hash) {
+            entry.refs = entry.refs.saturating_sub(1);
+            if entry.refs == 0 {
+                entries.remove(&hash);
+            }
+        }
     }
 
     pub fn handle(&self, resource: &MediaResource) -> Option<image::Handle> {
@@ -143,7 +202,10 @@ impl Images {
         let entries = self.entries.lock().expect("image cache lock poisoned");
 
         match entries.get(&hash) {
-            Some(Entry::Loaded(handle)) => Some(handle.clone()),
+            Some(Entry {
+                state: EntryState::Loaded(handle),
+                ..
+            }) => Some(handle.clone()),
             _ => None,
         }
     }
@@ -154,35 +216,65 @@ impl Images {
         {
             let mut entries = self.entries.lock().expect("image cache lock poisoned");
 
-            if entries.contains_key(&hash) {
+            if let Some(entry) = entries.get_mut(&hash) {
+                entry.refs = entry.refs.saturating_add(1);
                 return None;
             }
 
-            entries.insert(hash, Entry::Loading);
+            entries.insert(
+                hash,
+                Entry {
+                    refs: 1,
+                    state: EntryState::Loading,
+                },
+            );
         }
 
         let client = self.client.clone();
         let cache = self.cache.clone();
         let entries = self.entries.clone();
+        let permits = self.permits.clone();
         let task = Task::perform(
             async move {
-                let entry = match load_image(&client, &cache, resource, hash).await {
-                    Ok(handle) => Entry::Loaded(handle),
+                let Ok(_permit) = permits.acquire_owned().await else {
+                    return;
+                };
+                // Skip loading if the card already left the viewport while queued.
+                if !entries
+                    .lock()
+                    .expect("image cache lock poisoned")
+                    .contains_key(&hash)
+                {
+                    return;
+                }
+                let state = match load_image(&client, &cache, resource, hash).await {
+                    Ok(handle) => EntryState::Loaded(handle),
                     Err(error) => {
                         tracing::warn!(%hash, %error, "failed to load image");
-                        Entry::Failed
+                        EntryState::Failed
                     }
                 };
 
-                entries
-                    .lock()
-                    .expect("image cache lock poisoned")
-                    .insert(hash, entry);
+                let mut entries = entries.lock().expect("image cache lock poisoned");
+                if let Some(entry) = entries.get_mut(&hash) {
+                    entry.state = state;
+                }
             },
             |_| (),
         );
 
         Some(task)
+    }
+}
+
+fn decode_to_handle(bytes: Vec<u8>) -> image::Handle {
+    match ::image::load_from_memory(&bytes) {
+        Ok(img) => {
+            let rgba = img.into_rgba8();
+            let (width, height) = rgba.dimensions();
+            image::Handle::from_rgba(width, height, rgba.into_raw())
+        }
+        Err(_) => image::Handle::from_bytes(bytes),
     }
 }
 
@@ -192,16 +284,12 @@ async fn load_image(
     resource: MediaResource,
     hash: Hash,
 ) -> Result<image::Handle> {
-    if let Some(bytes) = cache.get(hash).await {
-        return Ok(image::Handle::from_bytes(bytes));
+    if let Some(handle) = cache.get_decoded(hash).await {
+        return Ok(handle);
     }
 
     let (bytes, ttl_ms) = fetch(client, resource).await?;
-    if let Some(ttl_ms) = ttl_ms {
-        cache.insert(hash, bytes.clone(), ttl_ms).await;
-    }
-
-    Ok(image::Handle::from_bytes(bytes))
+    Ok(cache.insert_and_decode(hash, bytes, ttl_ms).await)
 }
 
 async fn fetch(client: &Client, resource: MediaResource) -> Result<(Vec<u8>, Option<u32>)> {

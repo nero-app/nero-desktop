@@ -9,7 +9,7 @@ use crate::components::typography::TextExt;
 use crate::error::{Error, Result};
 use crate::extensions::LoadedExtension;
 use crate::fetch::Fetch;
-use crate::images::Images;
+use crate::images::{self, Images};
 use crate::pagination::{Paginated, LOAD_MORE_MARGIN};
 use crate::screens::{Action, Route};
 use crate::theme::PALETTE;
@@ -27,6 +27,8 @@ pub struct Related {
 #[derive(Debug, Clone)]
 pub enum Message {
     Loaded(Result<RelatedSeriesPage>),
+    ImageVisible(nero_extensions::types::MediaResource),
+    ImageHidden(nero_extensions::types::MediaResource),
     ImagesLoaded,
     LoadMore,
     Retry,
@@ -55,15 +57,15 @@ impl Related {
     pub fn update(&mut self, message: Message) -> Action<Message> {
         match message {
             Message::Loaded(result) => {
-                let load_images = self.images.load_all(
-                    result
-                        .iter()
-                        .flat_map(|page| page.items.iter())
-                        .filter_map(|item| item.series.poster_resource.clone()),
-                    Message::ImagesLoaded,
-                );
                 self.related.loaded(result);
-                Action::run(load_images)
+                Action::None
+            }
+            Message::ImageVisible(resource) => {
+                Action::run(self.images.acquire(resource, Message::ImagesLoaded))
+            }
+            Message::ImageHidden(resource) => {
+                self.images.release(&resource);
+                Action::None
             }
             Message::ImagesLoaded => Action::None,
             Message::LoadMore => {
@@ -93,13 +95,19 @@ impl Related {
         };
 
         let cards = grid(related.items.iter().map(|item| {
-            series_card(
+            let card = series_card(
                 &item.series,
                 item.series
                     .poster_resource
                     .as_ref()
                     .and_then(|resource| self.images.handle(resource)),
                 Message::Open(Box::new(item.series.clone())),
+            );
+            images::observed(
+                card,
+                item.series.poster_resource.as_ref(),
+                Message::ImageVisible,
+                Message::ImageHidden,
             )
         }))
         .columns(4)

@@ -18,7 +18,7 @@ use crate::error::{Error, Result};
 use crate::extensions::{LoadedExtension, Registry};
 use crate::fetch::Fetch;
 use crate::icons;
-use crate::images::Images;
+use crate::images::{self, Images};
 use crate::screens::{Action, Route};
 use crate::theme::PALETTE;
 use crate::widgets::card::{series_card, SERIES_GRID_SPACING};
@@ -54,6 +54,8 @@ pub enum Message {
     NextFeatured,
     SelectFeatured(usize),
     Tick(Instant),
+    ImageVisible(MediaResource),
+    ImageHidden(MediaResource),
     Open(Box<Series>),
     Search,
 }
@@ -123,6 +125,13 @@ impl Home {
             Message::CollectionLoaded(id, result) => {
                 Action::run(state.on_collection_loaded(id, result))
             }
+            Message::ImageVisible(resource) => {
+                Action::run(state.images.acquire(resource, Message::ImagesLoaded))
+            }
+            Message::ImageHidden(resource) => {
+                state.images.release(&resource);
+                Action::None
+            }
             Message::ImagesLoaded => Action::None,
             Message::NextFeatured => {
                 state.next_featured();
@@ -187,9 +196,11 @@ impl Active {
 
         let task = match &result {
             Ok(sections) => {
-                let images = self.images.load_all(
-                    sections.iter().flat_map(section_resources),
-                    Message::ImagesLoaded,
+                let images = Task::batch(
+                    sections
+                        .iter()
+                        .flat_map(section_resources)
+                        .map(|resource| self.images.acquire(resource, Message::ImagesLoaded)),
                 );
                 let collections = sections.iter().filter_map(|section| match section {
                     Section::Collection(collection) => {
@@ -207,15 +218,8 @@ impl Active {
     }
 
     fn on_collection_loaded(&mut self, id: String, result: Result<SeriesPage>) -> Task<Message> {
-        let load_images = self.images.load_all(
-            result
-                .iter()
-                .flat_map(|page| page.items.iter())
-                .filter_map(|series| series.poster_resource.clone()),
-            Message::ImagesLoaded,
-        );
         self.collections.insert(id, result.into());
-        load_images
+        Task::none()
     }
 
     fn load_collection(&mut self, id: String) -> Task<Message> {
@@ -389,13 +393,19 @@ impl Active {
                     let card_height = (card_width * 1.65).min(size.height);
 
                     let cards = row(page.items.iter().map(|series| {
-                        container(series_card(
+                        let card = series_card(
                             series,
                             series
                                 .poster_resource
                                 .as_ref()
                                 .and_then(|resource| self.images.handle(resource)),
                             Message::Open(Box::new(series.clone())),
+                        );
+                        container(images::observed(
+                            card,
+                            series.poster_resource.as_ref(),
+                            Message::ImageVisible,
+                            Message::ImageHidden,
                         ))
                         .width(card_width)
                         .height(card_height)

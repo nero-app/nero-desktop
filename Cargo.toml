@@ -40,6 +40,11 @@ async-trait = "0.1.92"
 axum = "0.8.9"
 blake3 = "1.8.7"
 dirs = "6.0.0"
+image = { version = "0.25.10", default-features = false, features = [
+    "jpeg",
+    "png",
+    "webp",
+] }
 open = "5.4.2"
 percent-encoding = "2.3.2"
 reqwest = "0.13.5"

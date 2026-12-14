@@ -537,6 +537,7 @@ impl State {
         let Status::Ready(boot) = &self.status else {
             unreachable!("open() called before boot finished")
         };
+        boot.images.clear_memory();
 
         match route {
             Route::Home => {

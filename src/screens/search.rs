@@ -12,7 +12,7 @@ use crate::components::typography::{self, TextExt};
 use crate::error::{Error, Result};
 use crate::extensions::{ExtensionId, LoadedExtension, Registry};
 use crate::fetch::Fetch;
-use crate::images::Images;
+use crate::images::{self, Images};
 use crate::pagination::{Paginated, LOAD_MORE_MARGIN};
 use crate::screens::{Action, Route};
 use crate::theme::PALETTE;
@@ -126,6 +126,8 @@ pub enum Message {
 
     ResultsLoaded(ExtensionId, Result<SeriesPage>),
     CategoriesLoaded(ExtensionId, Result<Vec<FilterCategory>>),
+    ImageVisible(nero_extensions::types::MediaResource),
+    ImageHidden(nero_extensions::types::MediaResource),
     ImagesLoaded,
 
     ToggleFilter(ExtensionId, String, String),
@@ -181,20 +183,12 @@ impl Search {
                 Action::run(extension.load(&query, cursor))
             }
             Message::ResultsLoaded(id, result) => {
-                let load_images = self.images.load_all(
-                    result
-                        .iter()
-                        .flat_map(|page| page.items.iter())
-                        .filter_map(|series| series.poster_resource.clone()),
-                    Message::ImagesLoaded,
-                );
-
                 if let Some(extension) = self.extension_mut(&id) {
                     extension.search_task = None;
                     extension.results.loaded(result);
                 }
 
-                Action::run(load_images)
+                Action::None
             }
             Message::CategoriesLoaded(id, result) => {
                 if let Some(extension) = self.extension_mut(&id) {
@@ -202,6 +196,13 @@ impl Search {
                     extension.categories = result.into();
                 }
 
+                Action::None
+            }
+            Message::ImageVisible(resource) => {
+                Action::run(self.images.acquire(resource, Message::ImagesLoaded))
+            }
+            Message::ImageHidden(resource) => {
+                self.images.release(&resource);
                 Action::None
             }
             Message::ImagesLoaded => Action::None,
@@ -263,13 +264,19 @@ impl Search {
 
         let cards = grid(self.extensions.iter().flat_map(|extension| {
             extension.results.items().map(move |series| {
-                series_card(
+                let card = series_card(
                     series,
                     series
                         .poster_resource
                         .as_ref()
                         .and_then(|resource| self.images.handle(resource)),
                     Message::Open(extension.extension.clone(), Box::new(series.clone())),
+                );
+                images::observed(
+                    card,
+                    series.poster_resource.as_ref(),
+                    Message::ImageVisible,
+                    Message::ImageHidden,
                 )
             })
         }))

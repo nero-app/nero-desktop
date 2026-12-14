@@ -12,7 +12,7 @@ use crate::components::typography::TextExt;
 use crate::error::{Error, Result};
 use crate::extensions::LoadedExtension;
 use crate::fetch::Fetch;
-use crate::images::Images;
+use crate::images::{self, Images};
 use crate::pagination::{Paginated, LOAD_MORE_MARGIN};
 use crate::player::Playback;
 use crate::screens::Action;
@@ -39,6 +39,8 @@ pub struct Episodes {
 #[derive(Debug, Clone)]
 pub enum Message {
     Loaded(Result<EpisodesPage>),
+    ImageVisible(MediaResource),
+    ImageHidden(MediaResource),
     ImagesLoaded,
     LoadMore,
     Retry,
@@ -74,15 +76,15 @@ impl Episodes {
     pub fn update(&mut self, message: Message, player_path: Option<&Path>) -> Action<Message> {
         match message {
             Message::Loaded(result) => {
-                let load_images = self.images.load_all(
-                    result
-                        .iter()
-                        .flat_map(|page| page.items.iter())
-                        .filter_map(|episode| episode.thumbnail_resource.clone()),
-                    Message::ImagesLoaded,
-                );
                 self.episodes.loaded(result);
-                Action::run(load_images)
+                Action::None
+            }
+            Message::ImageVisible(resource) => {
+                Action::run(self.images.acquire(resource, Message::ImagesLoaded))
+            }
+            Message::ImageHidden(resource) => {
+                self.images.release(&resource);
+                Action::None
             }
             Message::ImagesLoaded => Action::None,
             Message::LoadMore => {
@@ -183,13 +185,19 @@ impl Episodes {
         };
 
         let cards = grid(episodes.items.iter().map(|episode| {
-            episode_card(
+            let card = episode_card(
                 episode,
                 episode
                     .thumbnail_resource
                     .as_ref()
                     .and_then(|resource| self.images.handle(resource)),
                 Message::Selected(episode.clone()),
+            );
+            images::observed(
+                card,
+                episode.thumbnail_resource.as_ref(),
+                Message::ImageVisible,
+                Message::ImageHidden,
             )
         }))
         .columns(3)
