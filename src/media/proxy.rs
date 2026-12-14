@@ -19,7 +19,6 @@ pub struct PlaybackStats {
     pub title: String,
     pub series_title: String,
     pub thumbnail: Option<iced::widget::image::Handle>,
-    pub file_name: Option<String>,
     pub stats: Option<MediaStats>,
     pub error: Option<String>,
 }
@@ -140,7 +139,6 @@ impl MediaProxy {
                     title: String::new(),
                     series_title: String::new(),
                     thumbnail: None,
-                    file_name: None,
                     stats: None,
                     error: Some(error),
                 });
@@ -151,7 +149,6 @@ impl MediaProxy {
             title,
             series_title,
             thumbnail,
-            file_name: self.resolver.selected_file(),
             stats,
             error,
         })

@@ -85,7 +85,10 @@ pub fn playback_bar<'a>(visible: bool, playback: &'a PlaybackStats) -> Element<'
     } else {
         playback.series_title.as_str()
     };
-    let file_name = playback.file_name.as_deref();
+    let file_name = match &playback.stats {
+        Some(MediaStats::Torrent(t)) => t.current_file.as_deref(),
+        _ => None,
+    };
     let thumbnail = playback.thumbnail.clone();
 
     transition(

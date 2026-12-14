@@ -4303,7 +4303,7 @@ dependencies = [
 [[package]]
 name = "nero-extensions"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=69e17d2#69e17d2330af5133459dae41dabf867ad675cdbb"
+source = "git+https://github.com/nero-app/libnero.git?rev=ed709ba#ed709ba1571145621e54ed8e980bdae3e1fc7d1a"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4325,7 +4325,7 @@ dependencies = [
 [[package]]
 name = "nero-keyvalue-ttl"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=69e17d2#69e17d2330af5133459dae41dabf867ad675cdbb"
+source = "git+https://github.com/nero-app/libnero.git?rev=ed709ba#ed709ba1571145621e54ed8e980bdae3e1fc7d1a"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4336,7 +4336,7 @@ dependencies = [
 [[package]]
 name = "nero-media-proxy"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=69e17d2#69e17d2330af5133459dae41dabf867ad675cdbb"
+source = "git+https://github.com/nero-app/libnero.git?rev=ed709ba#ed709ba1571145621e54ed8e980bdae3e1fc7d1a"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4357,7 +4357,7 @@ dependencies = [
 [[package]]
 name = "nero-portal"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=69e17d2#69e17d2330af5133459dae41dabf867ad675cdbb"
+source = "git+https://github.com/nero-app/libnero.git?rev=ed709ba#ed709ba1571145621e54ed8e980bdae3e1fc7d1a"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4370,7 +4370,7 @@ dependencies = [
 [[package]]
 name = "nero-wasi-logging"
 version = "0.1.0"
-source = "git+https://github.com/nero-app/libnero.git?rev=69e17d2#69e17d2330af5133459dae41dabf867ad675cdbb"
+source = "git+https://github.com/nero-app/libnero.git?rev=ed709ba#ed709ba1571145621e54ed8e980bdae3e1fc7d1a"
 dependencies = [
  "anyhow",
  "tracing",

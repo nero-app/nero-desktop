@@ -358,7 +358,6 @@ pub struct TorrentResolverHandle {
     inner: RwLock<Option<Arc<TorrentResolver>>>,
     settings: Arc<std::sync::RwLock<TorrentSettings>>,
     last_error: std::sync::RwLock<Option<String>>,
-    selected_file: std::sync::RwLock<Option<String>>,
 }
 
 impl TorrentResolverHandle {
@@ -367,24 +366,12 @@ impl TorrentResolverHandle {
             inner: RwLock::new(None),
             settings,
             last_error: std::sync::RwLock::new(None),
-            selected_file: std::sync::RwLock::new(None),
         }
     }
 
     pub async fn set(&self, resolver: Arc<TorrentResolver>) {
         self.clear_error();
-        *self
-            .selected_file
-            .write()
-            .unwrap_or_else(|error| error.into_inner()) = None;
         *self.inner.write().await = Some(resolver);
-    }
-
-    pub fn selected_file(&self) -> Option<String> {
-        self.selected_file
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
     }
 
     pub fn last_error(&self) -> Option<String> {
@@ -428,25 +415,11 @@ impl TorrentFileSelector for TorrentResolverHandle {
             .ok_or_else(|| anyhow::anyhow!("no torrent resolver configured"))?;
 
         let result = resolver.select(files, self.settings().selection).await;
-        match &result {
-            Ok(indices) => {
-                let name = indices
-                    .first()
-                    .and_then(|&idx| files.iter().find(|f| f.index == idx))
-                    .and_then(|f| f.path.file_name())
-                    .and_then(|n| n.to_str())
-                    .map(str::to_owned);
-                *self
-                    .selected_file
-                    .write()
-                    .unwrap_or_else(|e| e.into_inner()) = name;
-            }
-            Err(error) => {
-                *self
-                    .last_error
-                    .write()
-                    .unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
-            }
+        if let Err(error) = &result {
+            *self
+                .last_error
+                .write()
+                .unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
         }
         result
     }
