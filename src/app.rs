@@ -25,7 +25,6 @@ use crate::preferences::{
 };
 use crate::screens::{Action, Route, SettingsTab, home, logs, search, series, settings, tracker};
 use crate::server::Server;
-use crate::tray::PlaybackTray;
 use crate::widgets::playback_bar::{self, playback_bar};
 use crate::widgets::toolbar::{self, Link};
 
@@ -146,7 +145,6 @@ pub struct State {
     preferences: Preferences,
     search_query: String,
     interactions: interactions::InteractionState,
-    tray: Option<PlaybackTray>,
     active_playback: Option<PlaybackStats>,
     playback_bar_visible: bool,
     polling_playback: bool,
@@ -218,7 +216,6 @@ impl State {
             preferences,
             search_query: String::new(),
             interactions,
-            tray: None,
             active_playback: None,
             playback_bar_visible: false,
             polling_playback: false,
@@ -273,13 +270,6 @@ impl State {
             }
             Message::PollPlaybackStats => {
                 if let Status::Ready(boot) = &self.status {
-                    if self.tray.as_ref().is_some_and(PlaybackTray::poll_stop) {
-                        self.tray = None;
-                        let playback = boot.playback.clone();
-                        return Task::perform(async move { playback.stop().await }, |()| {
-                            Message::PlaybackStopped
-                        });
-                    }
                     let media_proxy = boot.media_proxy.clone();
                     return Task::perform(
                         async move { media_proxy.playback_stats().await.map(Box::new) },
@@ -289,14 +279,6 @@ impl State {
                 return Task::none();
             }
             Message::PlaybackStats(Some(mut playback)) => {
-                if let Some(stats) = &playback.stats {
-                    match &mut self.tray {
-                        Some(tray) => tray.update(&playback.title, stats),
-                        None => self.tray = PlaybackTray::new(&playback.title, stats),
-                    }
-                } else {
-                    self.tray = None;
-                }
                 if playback.series_title.is_empty()
                     && let Some(previous) = &self.active_playback
                 {
@@ -308,7 +290,6 @@ impl State {
                 return Task::none();
             }
             Message::StopPlayback => {
-                self.tray = None;
                 self.playback_bar_visible = false;
                 self.polling_playback = false;
                 if let Status::Ready(boot) = &self.status {
@@ -327,7 +308,6 @@ impl State {
                 return Task::none();
             }
             Message::PlaybackStats(None) | Message::PlaybackStopped => {
-                self.tray = None;
                 self.playback_bar_visible = false;
                 self.polling_playback = false;
                 return Task::none();

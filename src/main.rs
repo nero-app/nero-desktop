@@ -17,7 +17,6 @@ mod preferences;
 mod screens;
 mod server;
 mod theme;
-mod tray;
 mod widgets;
 
 use rust_i18n::i18n;

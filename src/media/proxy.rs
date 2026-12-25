@@ -16,7 +16,6 @@ use super::torrent::{
 
 #[derive(Clone)]
 pub struct PlaybackStats {
-    pub title: String,
     pub series_title: String,
     pub thumbnail: Option<iced::widget::image::Handle>,
     pub stats: Option<MediaStats>,
@@ -25,7 +24,6 @@ pub struct PlaybackStats {
 
 struct ActivePlayback {
     resource_id: String,
-    title: String,
     series_title: String,
     thumbnail: Option<iced::widget::image::Handle>,
     is_torrent: bool,
@@ -93,12 +91,10 @@ impl MediaProxy {
 
         let resource_id = Uuid::new_v4().to_string();
         let series_title = resolver.series.titles.canonical.clone();
-        let title = format!("{series_title} · Ep. {}", resolver.episode_number);
         self.resolver.set(Arc::new(resolver)).await;
         let reference = self.inner.register(resource_id.clone(), resource).await;
         *active_playback = Some(ActivePlayback {
             resource_id,
-            title,
             series_title,
             thumbnail,
             is_torrent,
@@ -125,18 +121,16 @@ impl MediaProxy {
             active_playback.as_ref().map(|a| {
                 (
                     a.resource_id.clone(),
-                    a.title.clone(),
                     a.series_title.clone(),
                     a.thumbnail.clone(),
                 )
             })
         };
-        let (resource_id, title, series_title, thumbnail) = match active {
+        let (resource_id, series_title, thumbnail) = match active {
             Some(info) => info,
             None => {
                 let error = error?;
                 return Some(PlaybackStats {
-                    title: String::new(),
                     series_title: String::new(),
                     thumbnail: None,
                     stats: None,
@@ -146,7 +140,6 @@ impl MediaProxy {
         };
         let stats = self.inner.stats(&resource_id).await;
         Some(PlaybackStats {
-            title,
             series_title,
             thumbnail,
             stats,
