@@ -157,6 +157,16 @@ impl Series {
                 Some(tracking) => Action::run(tracking.update(message).map(Message::Tracking)),
                 None => Action::None,
             },
+            Message::Episodes(episodes::Message::ToggleWatched(progress)) => {
+                match &mut self.tracking {
+                    Some(tracking) => Action::run(
+                        tracking
+                            .update(tracking::Message::ProgressChanged(progress))
+                            .map(Message::Tracking),
+                    ),
+                    None => Action::None,
+                }
+            }
             Message::Episodes(message) => {
                 let scroll_task = match &message {
                     episodes::Message::Selected(_) => Some(operation::scroll_to(
@@ -243,27 +253,11 @@ impl Series {
     }
 
     fn content(&self, has_player: bool) -> Element<'_, Message> {
-        let body = if let Some(selected) = self.episodes.selected_view(has_player) {
-            container(selected.map(Message::Episodes))
+        let body = match self.episodes.selected_view(has_player) {
+            Some(selected) => container(selected.map(Message::Episodes))
                 .padding(scroll_padding())
-                .into()
-        } else {
-            match &self.series {
-                Fetch::Loading => Element::from(text(t!("common.loading")).body()),
-                Fetch::Failed(error) => Element::from(text(error.to_string()).body()),
-                Fetch::Loaded(series) => Element::from(
-                    column![
-                        self.header(series),
-                        tabs(Tab::ALL, self.tab, Tab::label, Message::TabSelected),
-                        match self.tab {
-                            Tab::Episodes => self.episodes.view().map(Message::Episodes),
-                            Tab::Related => self.related.view().map(Message::Related),
-                        },
-                    ]
-                    .spacing(16)
-                    .padding(scroll_padding()),
-                ),
-            }
+                .into(),
+            None => self.series_body(),
         };
 
         scrollable(body)
@@ -274,6 +268,34 @@ impl Series {
             .width(Fill)
             .height(Fill)
             .into()
+    }
+
+    fn series_body(&self) -> Element<'_, Message> {
+        let series = match &self.series {
+            Fetch::Loading => return text(t!("common.loading")).body().into(),
+            Fetch::Failed(error) => return text(error.to_string()).body().into(),
+            Fetch::Loaded(series) => series,
+        };
+
+        let tab_content = match self.tab {
+            Tab::Episodes => {
+                let progress = self
+                    .tracking
+                    .as_ref()
+                    .and_then(tracking::Tracking::progress);
+                self.episodes.view(progress).map(Message::Episodes)
+            }
+            Tab::Related => self.related.view().map(Message::Related),
+        };
+
+        column![
+            self.header(series),
+            tabs(Tab::ALL, self.tab, Tab::label, Message::TabSelected),
+            tab_content,
+        ]
+        .spacing(16)
+        .padding(scroll_padding())
+        .into()
     }
 
     fn header<'a>(&'a self, series: &'a SeriesData) -> Element<'a, Message> {

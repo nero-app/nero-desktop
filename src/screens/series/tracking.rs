@@ -30,7 +30,14 @@ pub enum Message {
     Retry,
     Loaded(Id, Result<Option<Entry>>),
     StatusSelected(WatchStatus),
+    ProgressChanged(u32),
     Updated(Id, Result<Option<Entry>>),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Progress {
+    pub watched: u32,
+    pub editable: bool,
 }
 
 impl Tracking {
@@ -68,6 +75,14 @@ impl Tracking {
         self.loading = Some(handle.abort_on_drop());
 
         task
+    }
+
+    pub fn progress(&self) -> Option<Progress> {
+        let entry = self.entry.loaded()?;
+        Some(Progress {
+            watched: entry.as_ref().map_or(0, |entry| entry.details.progress),
+            editable: self.updating.is_none(),
+        })
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -117,6 +132,47 @@ impl Tracking {
                                 .map(Some)
                                 .map_err(|error| Error::extension("save tracked series", error))
                         }
+                    },
+                    move |result| Message::Updated(id.clone(), result),
+                );
+            }
+            Message::ProgressChanged(progress) => {
+                let Some(entry) = self.entry.loaded() else {
+                    return Task::none();
+                };
+                if self.updating.is_some() {
+                    return Task::none();
+                }
+
+                let current_progress = entry.as_ref().map_or(0, |entry| entry.details.progress);
+                if entry.is_some() && current_progress == progress {
+                    return Task::none();
+                }
+                if entry.is_none() && progress == 0 {
+                    return Task::none();
+                }
+
+                let status = entry
+                    .as_ref()
+                    .map_or(WatchStatus::Watching, |entry| entry.status);
+                let mut details = entry
+                    .as_ref()
+                    .map(|entry| entry.details.clone())
+                    .unwrap_or_default();
+                details.progress = progress;
+                let id = Id::unique();
+                let extension = self.extension.extension.clone();
+                let series_id = self.series_id.clone();
+                self.updating = Some(id.clone());
+                self.error = None;
+
+                return Task::perform(
+                    async move {
+                        extension
+                            .save_entry(&series_id, status, details)
+                            .await
+                            .map(Some)
+                            .map_err(|error| Error::extension("save tracked series", error))
                     },
                     move |result| Message::Updated(id.clone(), result),
                 );

@@ -2,14 +2,15 @@ use std::borrow::Cow;
 
 use iced::widget::grid::Sizing;
 use iced::widget::image;
-use iced::widget::{button, column, container, hover, row, text};
-use iced::{border, Center, Color, Element, Fill};
+use iced::widget::{button, column, container, hover, row, stack, text};
+use iced::{alignment, border, Center, Color, Element, Fill};
 use nero_extensions::types::{Episode, Series, Video};
 use rust_i18n::t;
 
 use crate::components::image::cover;
 use crate::components::styles;
 use crate::components::typography::TextExt;
+use crate::icons;
 use crate::theme::PALETTE;
 
 const THUMBNAIL_RADIUS: f32 = 8.0;
@@ -27,7 +28,9 @@ pub const SERIES_CARD_RATIO: Sizing = Sizing::AspectRatio(2.0 / 3.2);
 pub fn episode_card<'a, Message>(
     episode: &'a Episode,
     thumbnail: Option<image::Handle>,
+    watched: Option<bool>,
     on_press: Message,
+    on_toggle_watched: Option<Message>,
 ) -> Element<'a, Message>
 where
     Message: Clone + 'static,
@@ -47,7 +50,7 @@ where
         None => t!("media.episode", number = episode.number),
     };
 
-    button(
+    let card = button(
         column![
             hover(cover(thumbnail, THUMBNAIL_RADIUS, 28.0), scrim),
             text(label).caption()
@@ -58,8 +61,47 @@ where
     .padding(0)
     .width(Fill)
     .height(Fill)
-    .style(styles::bare_button)
-    .into()
+    .style(styles::bare_button);
+
+    let Some(watched) = watched else {
+        return card.into();
+    };
+
+    let icon = if watched {
+        icons::bookmark_check()
+    } else {
+        icons::bookmark()
+    };
+
+    let corner_button = container(
+        button(icon.size(14).color(Color::WHITE))
+            .on_press_maybe(on_toggle_watched)
+            .padding([5, 6])
+            .style(move |_, status| {
+                let bg = match (watched, status) {
+                    (true, _) => PALETTE.media_scrim,
+                    (false, button::Status::Hovered | button::Status::Pressed) => {
+                        PALETTE.media_scrim
+                    }
+                    (false, _) => Color {
+                        a: 0.35,
+                        ..PALETTE.media_scrim
+                    },
+                };
+                button::Style {
+                    background: Some(bg.into()),
+                    border: border::rounded(6.0),
+                    ..button::Style::default()
+                }
+            }),
+    )
+    .width(Fill)
+    .height(Fill)
+    .padding(6)
+    .align_x(alignment::Horizontal::Right)
+    .align_y(alignment::Vertical::Top);
+
+    stack![card, corner_button].into()
 }
 
 pub fn series_card<'a, Message>(
