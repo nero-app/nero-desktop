@@ -230,11 +230,10 @@ impl Extensions {
                 Action::run(inspect)
             }
             Message::SourceReady(Err(error)) => {
+                tracing::error!(%error, "failed to read extension");
                 if let Dialog::Url(form) = &mut self.dialog {
                     form.operation = None;
                     form.problem = Some(error);
-                } else {
-                    tracing::error!(%error, "failed to read extension");
                 }
                 Action::None
             }
@@ -599,11 +598,10 @@ fn url_dialog(form: &UrlForm) -> Element<'_, Message> {
     ]
     .spacing(8);
 
-    let problem = form.problem.as_ref().map(|error| {
-        text(error.to_string())
-            .caption()
-            .color(iced::Color::from_rgb(0.80, 0.18, 0.18))
-    });
+    let problem = form
+        .problem
+        .as_ref()
+        .map(|error| text(error.to_string()).hint().color(PALETTE.text));
 
     let confirm_label = if busy {
         t!("settings.extensions.downloading")
