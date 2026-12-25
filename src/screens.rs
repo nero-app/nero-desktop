@@ -43,7 +43,7 @@ pub enum Route {
     Search,
     Tracker,
     Series {
-        extension: LoadedExtension,
+        extension: Box<LoadedExtension>,
         series: Box<nero_extensions::types::Series>,
     },
     Settings(SettingsTab),

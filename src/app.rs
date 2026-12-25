@@ -349,10 +349,9 @@ impl State {
                 if id == self.main_window {
                     if let Status::Ready(boot) = &self.status {
                         let playback = boot.playback.clone();
-                        return Task::perform(
-                            async move { playback.stop().await },
-                            |()| Message::Exit,
-                        );
+                        return Task::perform(async move { playback.stop().await }, |()| {
+                            Message::Exit
+                        });
                     }
                     return iced::exit();
                 }
@@ -570,18 +569,15 @@ impl State {
                 let (screen, task) = series::Series::new(
                     boot.playback.clone(),
                     boot.images.clone(),
-                    extension,
+                    *extension,
                     *series,
                 );
 
                 (Screen::Series(Box::new(screen)), task.map(Message::Series))
             }
             Route::Settings(tab) => {
-                let screen = settings::Settings::new(
-                    boot.extensions.clone(),
-                    &self.preferences,
-                    tab,
-                );
+                let screen =
+                    settings::Settings::new(boot.extensions.clone(), &self.preferences, tab);
                 (Screen::Settings(screen), Task::none())
             }
         }
@@ -633,9 +629,7 @@ impl State {
                 Screen::Series(screen) => screen
                     .view(self.preferences.player_path().is_some())
                     .map(Message::Series),
-                Screen::Settings(screen) => screen
-                    .view(&self.preferences)
-                    .map(Message::Settings),
+                Screen::Settings(screen) => screen.view(&self.preferences).map(Message::Settings),
             },
         };
 

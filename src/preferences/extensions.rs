@@ -96,6 +96,10 @@ pub(super) struct StoredExtension {
     cache_dir: PathBuf,
     #[serde(default)]
     max_cache_mb: Option<u64>,
+    #[serde(default)]
+    data_dir: Option<PathBuf>,
+    #[serde(default)]
+    max_storage_mb: Option<u64>,
 }
 
 impl From<&ExtensionPreference> for StoredExtension {
@@ -109,6 +113,8 @@ impl From<&ExtensionPreference> for StoredExtension {
             url,
             cache_dir: entry.options.cache_dir.clone(),
             max_cache_mb: entry.options.max_cache_size.map(CacheLimit::megabytes),
+            data_dir: Some(entry.options.data_dir.clone()),
+            max_storage_mb: entry.options.max_storage_size.map(CacheLimit::megabytes),
         }
     }
 }
@@ -126,6 +132,7 @@ impl StoredExtension {
             },
             (None, None) => return None,
         };
+        let defaults = Options::default();
         let max_cache_size = self.max_cache_mb.and_then(|mb| {
             if mb == 0 {
                 None
@@ -135,11 +142,20 @@ impl StoredExtension {
                 ))
             }
         });
+        let max_storage_size = match self.max_storage_mb {
+            Some(0) => None,
+            Some(mb) => Some(CacheLimit::from_megabytes(
+                mb.min(CacheLimit::MAX.megabytes()),
+            )),
+            None => defaults.max_storage_size,
+        };
         Some(ExtensionPreference {
             source,
             options: Options {
                 cache_dir: self.cache_dir,
                 max_cache_size,
+                data_dir: self.data_dir.unwrap_or(defaults.data_dir),
+                max_storage_size,
             },
         })
     }

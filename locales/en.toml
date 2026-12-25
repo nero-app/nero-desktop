@@ -96,7 +96,10 @@ cache_dir = "Cache Directory"
 cache_dir_placeholder = "Select a directory..."
 max_cache_size = "Max Cache Size"
 max_cache_size_hint = "In MB, 0 for unlimited, up to %{max}."
+data_dir = "Data Directory"
+max_storage_size = "Max Data Size"
 clear_cache = "Clear Cache"
+clear_data = "Clear Data"
 reload = "Reload Extension"
 
 [settings.app.torrent]

@@ -146,7 +146,7 @@ impl Home {
                 Action::None
             }
             Message::Open(series) => Action::Navigate(Route::Series {
-                extension: state.extension.clone(),
+                extension: Box::new(state.extension.clone()),
                 series,
             }),
             Message::Search => unreachable!(),

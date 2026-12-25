@@ -56,6 +56,8 @@ impl fmt::Display for ExtensionId {
 pub struct Options {
     pub cache_dir: PathBuf,
     pub max_cache_size: Option<CacheLimit>,
+    pub data_dir: PathBuf,
+    pub max_storage_size: Option<CacheLimit>,
 }
 
 impl Default for Options {
@@ -63,6 +65,8 @@ impl Default for Options {
         Self {
             cache_dir: default_cache_dir(),
             max_cache_size: Some(CacheLimit::from_megabytes(128)),
+            data_dir: default_data_dir(),
+            max_storage_size: Some(CacheLimit::from_megabytes(16)),
         }
     }
 }
@@ -100,4 +104,12 @@ pub fn default_cache_dir() -> PathBuf {
     dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("moe.nero.app")
+}
+
+pub fn default_data_dir() -> PathBuf {
+    dirs::data_local_dir()
+        .or_else(dirs::data_dir)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("moe.nero.app")
+        .join("storage")
 }

@@ -223,7 +223,10 @@ impl Search {
                 Action::None
             }
             Message::Open(extension, series) => {
-                Action::Navigate(Route::Series { extension, series })
+                Action::Navigate(Route::Series {
+                    extension: Box::new(extension),
+                    series,
+                })
             }
         }
     }

@@ -151,6 +151,7 @@ pub fn info_dialog<Message>(
     extension: &LoadedExtension,
     on_reload: Option<Message>,
     on_clear_cache: Option<Message>,
+    on_clear_data: Option<Message>,
     on_close: Message,
 ) -> Container<'static, Message>
 where
@@ -159,6 +160,10 @@ where
     let metadata = extension.extension.metadata();
 
     let limit = match extension.options.max_cache_size {
+        Some(limit) => limit.to_string(),
+        None => t!("common.unlimited").to_string(),
+    };
+    let storage_limit = match extension.options.max_storage_size {
         Some(limit) => limit.to_string(),
         None => t!("common.unlimited").to_string(),
     };
@@ -189,6 +194,19 @@ where
         .style(styles::outline_button)
     });
 
+    let clear_data = on_clear_data.map(|message| {
+        button(
+            text(t!("settings.extensions.options.clear_data"))
+                .body()
+                .center()
+                .width(Fill),
+        )
+        .on_press(message)
+        .width(Fill)
+        .padding(10)
+        .style(styles::outline_button)
+    });
+
     let panel = column![
         text(t!("settings.extensions.options.title")).section(),
         labelled(
@@ -199,9 +217,18 @@ where
             t!("settings.extensions.options.max_cache_size"),
             text(limit).body()
         ),
+        labelled(
+            t!("settings.extensions.options.data_dir"),
+            text(extension.options.data_dir.to_string_lossy().into_owned()).hint()
+        ),
+        labelled(
+            t!("settings.extensions.options.max_storage_size"),
+            text(storage_limit).body()
+        ),
         space().height(Fill),
         reload,
         clear,
+        clear_data,
     ]
     .spacing(16)
     .padding([0, 16])
@@ -220,6 +247,7 @@ pub fn load_dialog<'a, Message>(
     metadata: Element<'a, Message>,
     cache_dir: Element<'a, Message>,
     max_cache_size: Element<'a, Message>,
+    max_storage_size: Element<'a, Message>,
     on_confirm: Option<Message>,
     on_close: Message,
 ) -> Container<'a, Message>
@@ -232,6 +260,10 @@ where
         labelled(
             t!("settings.extensions.options.max_cache_size"),
             max_cache_size
+        ),
+        labelled(
+            t!("settings.extensions.options.max_storage_size"),
+            max_storage_size
         ),
         space().height(Fill),
         button(

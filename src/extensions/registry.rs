@@ -36,12 +36,17 @@ pub struct LoadedExtension {
     pub source: ExtensionSource,
     pub options: Options,
     pub extension: Arc<WasmExtension>,
+    keyvalue_ttl: Arc<FileStoreBackend>,
     keyvalue: Arc<FileStoreBackend>,
     callbacks: Arc<portal::Callbacks>,
 }
 
 impl LoadedExtension {
     pub async fn clear_cache(&self) -> Result<()> {
+        self.keyvalue_ttl.clear().await
+    }
+
+    pub async fn clear_data(&self) -> Result<()> {
         self.keyvalue.clear().await
     }
 }
@@ -138,10 +143,17 @@ impl Registry {
             return Err(Error::ExtensionAlreadyLoaded(id.to_string()));
         }
 
-        let keyvalue = Arc::new(
+        let keyvalue_ttl = Arc::new(
             FileStoreBackend::new(
                 options.cache_dir.join(cache_key(&id)),
                 options.max_cache_size.map(CacheLimit::bytes),
+            )
+            .await?,
+        );
+        let keyvalue = Arc::new(
+            FileStoreBackend::new(
+                options.data_dir.join(cache_key(&id)),
+                options.max_storage_size.map(CacheLimit::bytes),
             )
             .await?,
         );
@@ -149,6 +161,7 @@ impl Registry {
         let opener = Arc::new(portal::Opener);
         let callbacks = Arc::new(portal::Callbacks::new(&id));
         let mut host_options = ExtensionOptions::default()
+            .with_keyvalue_ttl(keyvalue_ttl.clone())
             .with_keyvalue(keyvalue.clone())
             .with_portal(interaction, opener, callbacks.clone());
         if let Some(max_memory) = *self.max_memory_bytes.read().unwrap() {
@@ -166,6 +179,7 @@ impl Registry {
             source,
             options,
             extension: Arc::new(extension),
+            keyvalue_ttl,
             keyvalue,
             callbacks,
         })

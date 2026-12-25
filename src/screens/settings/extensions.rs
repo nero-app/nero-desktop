@@ -29,6 +29,7 @@ struct LoadForm {
     metadata: Fetch<Arc<ExtensionMetadata>>,
     cache_dir: PathBuf,
     max_cache_size: u64,
+    max_storage_size: u64,
     problem: Option<Error>,
     operation: Option<Handle>,
 }
@@ -67,6 +68,7 @@ pub enum Message {
     ConfirmUrl,
     SourceReady(Result<(ExtensionSource, Arc<[u8]>)>),
     MaxCacheSizeChanged(u64),
+    MaxStorageSizeChanged(u64),
     ConfirmLoad,
     LoadFinished(Result<()>),
     Open(ExtensionId),
@@ -74,6 +76,8 @@ pub enum Message {
     ReloadFinished(Result<ExtensionId>),
     ClearCache(ExtensionId),
     CacheCleared(Result<()>),
+    ClearData(ExtensionId),
+    DataCleared(Result<()>),
     Unload(ExtensionId),
     MaxMemoryChanged(String),
     ApplyMaxMemory,
@@ -205,6 +209,8 @@ impl Extensions {
                 let Options {
                     cache_dir,
                     max_cache_size,
+                    max_storage_size,
+                    ..
                 } = Options::default();
                 let inspect =
                     Task::perform(Registry::inspect(bytes.clone()), Message::MetadataLoaded);
@@ -216,6 +222,7 @@ impl Extensions {
                     metadata: Fetch::Loading,
                     cache_dir,
                     max_cache_size: max_cache_size.map_or(0, CacheLimit::megabytes),
+                    max_storage_size: max_storage_size.map_or(0, CacheLimit::megabytes),
                     problem: None,
                     operation: Some(handle.abort_on_drop()),
                 }));
@@ -238,6 +245,13 @@ impl Extensions {
                 }
                 Action::None
             }
+            Message::MaxStorageSizeChanged(input) => {
+                if let Dialog::Load(form) = &mut self.dialog {
+                    form.max_storage_size = input;
+                    form.problem = None;
+                }
+                Action::None
+            }
             Message::ConfirmLoad => {
                 let Dialog::Load(form) = &mut self.dialog else {
                     return Action::None;
@@ -248,12 +262,16 @@ impl Extensions {
 
                 let max_cache_size = (form.max_cache_size > 0)
                     .then(|| CacheLimit::from_megabytes(form.max_cache_size));
+                let max_storage_size = (form.max_storage_size > 0)
+                    .then(|| CacheLimit::from_megabytes(form.max_storage_size));
 
                 form.problem = None;
 
                 let options = Options {
                     cache_dir: form.cache_dir.clone(),
                     max_cache_size,
+                    max_storage_size,
+                    ..Options::default()
                 };
 
                 let registry = self.registry.clone();
@@ -332,6 +350,20 @@ impl Extensions {
                 tracing::error!(%error, "failed to clear extension cache");
                 Action::None
             }
+            Message::ClearData(id) => {
+                let Some(extension) = self.registry.get(&id) else {
+                    return Action::None;
+                };
+                Action::run(Task::perform(
+                    async move { extension.clear_data().await },
+                    Message::DataCleared,
+                ))
+            }
+            Message::DataCleared(Ok(())) => Action::None,
+            Message::DataCleared(Err(error)) => {
+                tracing::error!(%error, "failed to clear extension data");
+                Action::None
+            }
             Message::Unload(id) => {
                 if self.registry.remove(&id).is_none() {
                     tracing::warn!(%id, "asked to unload an extension that is not loaded");
@@ -382,6 +414,7 @@ impl Extensions {
                     &extension,
                     Some(Message::Reload(id.clone())),
                     Some(Message::ClearCache(id.clone())),
+                    Some(Message::ClearData(id.clone())),
                     Message::CloseDialog,
                 ))
             }
@@ -690,6 +723,22 @@ fn load_dialog(form: &LoadForm) -> Element<'_, Message> {
         Fetch::Loaded(metadata) => extension::meta_panel(&form.source, metadata.as_ref()),
     };
 
+    let storage_size_field = text_input("", form.max_storage_size.to_string())
+        .on_input(move |value| {
+            Message::MaxStorageSizeChanged(
+                value
+                    .parse()
+                    .ok()
+                    .filter(|value| *value <= CacheLimit::MAX.megabytes())
+                    .unwrap_or(form.max_storage_size),
+            )
+        })
+        .size(typography::LABEL)
+        .padding([8, 12])
+        .style(styles::text_field)
+        .width(Fill)
+        .into();
+
     extension::load_dialog(
         title,
         panel,
@@ -702,6 +751,7 @@ fn load_dialog(form: &LoadForm) -> Element<'_, Message> {
         .style(styles::text_field)
         .into(),
         size_field,
+        storage_size_field,
         (form.operation.is_none() && form.metadata.loaded().is_some())
             .then_some(Message::ConfirmLoad),
         Message::CloseDialog,

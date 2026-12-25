@@ -168,9 +168,10 @@ impl Tracker {
 
                 Action::None
             }
-            Message::Open(extension, series) => {
-                Action::Navigate(Route::Series { extension, series })
-            }
+            Message::Open(extension, series) => Action::Navigate(Route::Series {
+                extension: Box::new(extension),
+                series,
+            }),
         }
     }
 

@@ -81,7 +81,7 @@ impl Related {
                 Action::run(self.load(cursor))
             }
             Message::Open(series) => Action::Navigate(Route::Series {
-                extension: self.extension.clone(),
+                extension: Box::new(self.extension.clone()),
                 series,
             }),
         }
