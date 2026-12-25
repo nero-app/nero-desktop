@@ -315,9 +315,8 @@ impl Extensions {
                             ExtensionSource::File(path) => {
                                 read_extension_file(path.clone()).await?
                             }
-                            ExtensionSource::Url(url) => {
-                                download_extension(url.clone(), reqwest::header::HeaderMap::new())
-                                    .await?
+                            ExtensionSource::Url { url, headers } => {
+                                download_extension(url.clone(), (**headers).clone()).await?
                             }
                         };
                         let reloaded = registry.reload(&id, source, bytes, options).await?;
@@ -659,7 +658,7 @@ async fn download_extension(
 ) -> Result<(ExtensionSource, Arc<[u8]>)> {
     let response = reqwest::Client::new()
         .get(url.as_str())
-        .headers(headers)
+        .headers(headers.clone())
         .send()
         .await
         .map_err(|error| Error::http("downloading extension", error))?
@@ -671,7 +670,13 @@ async fn download_extension(
         .await
         .map_err(|error| Error::http("reading extension download", error))?;
 
-    Ok((ExtensionSource::Url(url), Arc::from(bytes.as_ref())))
+    Ok((
+        ExtensionSource::Url {
+            url,
+            headers: Arc::new(headers),
+        },
+        Arc::from(bytes.as_ref()),
+    ))
 }
 
 fn load_dialog(form: &LoadForm) -> Element<'_, Message> {

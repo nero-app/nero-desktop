@@ -18,14 +18,17 @@ use super::{cache_key, portal, CacheLimit, ExtensionId, ExtensionMetadata, Optio
 #[derive(Debug, Clone)]
 pub enum ExtensionSource {
     File(PathBuf),
-    Url(Url),
+    Url {
+        url: Url,
+        headers: Arc<reqwest::header::HeaderMap>,
+    },
 }
 
 impl fmt::Display for ExtensionSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ExtensionSource::File(path) => write!(f, "{}", path.display()),
-            ExtensionSource::Url(url) => write!(f, "{url}"),
+            ExtensionSource::Url { url, .. } => write!(f, "{url}"),
         }
     }
 }

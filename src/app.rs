@@ -82,7 +82,12 @@ impl Boot {
                         continue;
                     }
                 },
-                ExtensionSource::Url(url) => match http_client.get(url.clone()).send().await {
+                ExtensionSource::Url { url, headers } => match http_client
+                    .get(url.clone())
+                    .headers((**headers).clone())
+                    .send()
+                    .await
+                {
                     Ok(response) => match response.error_for_status() {
                         Ok(response) => match response.bytes().await {
                             Ok(bytes) => Arc::from(bytes.as_ref()),
