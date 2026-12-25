@@ -1,7 +1,7 @@
 use iced::widget::{button, column, container, grid, sensor, space, text};
 use iced::{Element, Fill, Task};
-use nero_extensions::types::{RelatedSeriesPage, Series};
 use nero_extensions::Extractor;
+use nero_extensions::types::{RelatedSeriesPage, Series};
 use rust_i18n::t;
 
 use crate::components::styles;
@@ -10,10 +10,10 @@ use crate::error::{Error, Result};
 use crate::extensions::LoadedExtension;
 use crate::fetch::Fetch;
 use crate::images::{self, Images};
-use crate::pagination::{Paginated, LOAD_MORE_MARGIN};
+use crate::pagination::{LOAD_MORE_MARGIN, Paginated};
 use crate::screens::{Action, Route};
 use crate::theme::PALETTE;
-use crate::widgets::card::{series_card, SERIES_CARD_RATIO, SERIES_GRID_SPACING};
+use crate::widgets::card::{SERIES_CARD_RATIO, SERIES_GRID_SPACING, series_card};
 
 pub struct Related {
     extension: LoadedExtension,

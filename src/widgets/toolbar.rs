@@ -1,5 +1,5 @@
 use iced::widget::{button, container, row, text};
-use iced::{padding, Center, Element, Fill, Length};
+use iced::{Center, Element, Fill, Length, padding};
 use rust_i18n::t;
 
 use crate::components::field::search_field;

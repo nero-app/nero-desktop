@@ -6,8 +6,8 @@ use blake3::{Hash, Hasher};
 use iced::widget::{image, sensor};
 use iced::{Element, Pixels, Task};
 use nero_extensions::types::MediaResource;
-use reqwest::header::CACHE_CONTROL;
 use reqwest::Client;
+use reqwest::header::CACHE_CONTROL;
 use tokio::sync::Semaphore;
 
 use crate::error::{Error, Result};
@@ -80,10 +80,10 @@ impl DiskCache {
         let key = hash.to_hex().to_string();
         match tokio::task::spawn_blocking(move || {
             let handle = decode_to_handle(bytes.clone());
-            if let Some(ttl_ms) = ttl_ms {
-                if let Err(error) = store.set(&key, bytes, Some(ttl_ms)) {
-                    tracing::warn!(%error, "failed to write image to disk cache");
-                }
+            if let Some(ttl_ms) = ttl_ms
+                && let Err(error) = store.set(&key, bytes, Some(ttl_ms))
+            {
+                tracing::warn!(%error, "failed to write image to disk cache");
             }
             handle
         })

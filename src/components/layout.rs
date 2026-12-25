@@ -1,6 +1,6 @@
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{column, container, row, Column, Row};
-use iced::{padding, Element, Fill, FillPortion, Padding};
+use iced::widget::{Column, Row, column, container, row};
+use iced::{Element, Fill, FillPortion, Padding, padding};
 
 const TOOLBAR_HEIGHT: f32 = 64.0;
 

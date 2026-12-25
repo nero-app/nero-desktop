@@ -170,7 +170,9 @@ impl FromFileStoreError for TtlStoreError {
 impl FromFileStoreError for StoreError {
     fn from_file_store(error: FileStoreError) -> Self {
         match error {
-            FileStoreError::StorageLimitExceeded => Self::Other("storage limit exceeded".to_owned()),
+            FileStoreError::StorageLimitExceeded => {
+                Self::Other("storage limit exceeded".to_owned())
+            }
             FileStoreError::Io(error) => Self::Other(error.to_string()),
             FileStoreError::Corrupt(message) => Self::Other(message),
         }

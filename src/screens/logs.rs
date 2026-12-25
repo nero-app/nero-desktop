@@ -1,7 +1,7 @@
 use iced::widget::{
     button, column, container, pick_list, rich_text, row, scrollable, span, text, text_input,
 };
-use iced::{padding, Center, Color, Element, Fill, Font};
+use iced::{Center, Color, Element, Fill, Font, padding};
 use rust_i18n::t;
 
 use crate::components::layout::{scroll_padding, vertical_scroll};

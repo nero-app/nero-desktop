@@ -139,29 +139,29 @@ impl Extensions {
                 Action::None
             }
             Message::UrlHeaderNameChanged(index, name) => {
-                if let Dialog::Url(form) = &mut self.dialog {
-                    if let Some(header) = form.headers.get_mut(index) {
-                        header.0 = name;
-                        form.problem = None;
-                    }
+                if let Dialog::Url(form) = &mut self.dialog
+                    && let Some(header) = form.headers.get_mut(index)
+                {
+                    header.0 = name;
+                    form.problem = None;
                 }
                 Action::None
             }
             Message::UrlHeaderValueChanged(index, value) => {
-                if let Dialog::Url(form) = &mut self.dialog {
-                    if let Some(header) = form.headers.get_mut(index) {
-                        header.1 = value;
-                        form.problem = None;
-                    }
+                if let Dialog::Url(form) = &mut self.dialog
+                    && let Some(header) = form.headers.get_mut(index)
+                {
+                    header.1 = value;
+                    form.problem = None;
                 }
                 Action::None
             }
             Message::RemoveUrlHeader(index) => {
-                if let Dialog::Url(form) = &mut self.dialog {
-                    if index < form.headers.len() {
-                        form.headers.remove(index);
-                        form.problem = None;
-                    }
+                if let Dialog::Url(form) = &mut self.dialog
+                    && index < form.headers.len()
+                {
+                    form.headers.remove(index);
+                    form.problem = None;
                 }
                 Action::None
             }

@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use iced::task::Handle;
 use iced::widget::{button, column, container, grid, sensor, space, text};
 use iced::{Element, Fill, Task};
-use nero_extensions::types::{Episode, EpisodesPage, MediaResource, Series, Video};
 use nero_extensions::Extractor;
+use nero_extensions::types::{Episode, EpisodesPage, MediaResource, Series, Video};
 use rust_i18n::t;
 
 use crate::components::styles;
@@ -13,11 +13,11 @@ use crate::error::{Error, Result};
 use crate::extensions::LoadedExtension;
 use crate::fetch::Fetch;
 use crate::images::{self, Images};
-use crate::pagination::{Paginated, LOAD_MORE_MARGIN};
+use crate::pagination::{LOAD_MORE_MARGIN, Paginated};
 use crate::player::Playback;
 use crate::screens::Action;
 use crate::theme::PALETTE;
-use crate::widgets::card::{episode_card, EPISODE_CARD_RATIO, EPISODE_GRID_SPACING};
+use crate::widgets::card::{EPISODE_CARD_RATIO, EPISODE_GRID_SPACING, episode_card};
 use crate::widgets::video_selector;
 
 struct SelectedEpisode {

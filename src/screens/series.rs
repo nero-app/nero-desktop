@@ -4,10 +4,10 @@ mod tracking;
 
 use iced::widget::operation;
 use iced::widget::scrollable::{AbsoluteOffset, Viewport};
-use iced::widget::{button, column, container, row, scrollable, text, Id};
+use iced::widget::{Id, button, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Length, Task};
-use nero_extensions::types::Series as SeriesData;
 use nero_extensions::Extractor;
+use nero_extensions::types::Series as SeriesData;
 use rust_i18n::t;
 use std::path::Path;
 

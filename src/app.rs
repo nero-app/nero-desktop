@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iced::widget::{container, stack, text};
-use iced::{window, Element, Fill, Size, Subscription, Task};
+use iced::{Element, Fill, Size, Subscription, Task, window};
 use reqwest::Client;
 use rust_i18n::t;
 use tokio::net::TcpListener;
@@ -12,7 +12,7 @@ use url::Url;
 use crate::components::layout::main_layout;
 use crate::components::typography::TextExt;
 use crate::error::{Error, Result};
-use crate::extensions::{default_cache_dir, CacheLimit, ExtensionSource, Registry};
+use crate::extensions::{CacheLimit, ExtensionSource, Registry, default_cache_dir};
 use crate::i18n;
 use crate::images::Images;
 use crate::interactions;
@@ -23,7 +23,7 @@ use crate::preferences::{
     ExtensionPreference, ExtensionRuntimePreferences, PreferenceAction, Preferences,
     TorrentPreferenceAction, TorrentPreferences,
 };
-use crate::screens::{home, logs, search, series, settings, tracker, Action, Route, SettingsTab};
+use crate::screens::{Action, Route, SettingsTab, home, logs, search, series, settings, tracker};
 use crate::server::Server;
 use crate::tray::PlaybackTray;
 use crate::widgets::playback_bar::{self, playback_bar};
@@ -297,11 +297,11 @@ impl State {
                 } else {
                     self.tray = None;
                 }
-                if playback.series_title.is_empty() {
-                    if let Some(previous) = &self.active_playback {
-                        playback.series_title = previous.series_title.clone();
-                        playback.thumbnail = previous.thumbnail.clone();
-                    }
+                if playback.series_title.is_empty()
+                    && let Some(previous) = &self.active_playback
+                {
+                    playback.series_title = previous.series_title.clone();
+                    playback.thumbnail = previous.thumbnail.clone();
                 }
                 self.active_playback = Some(*playback);
                 self.playback_bar_visible = true;
@@ -333,10 +333,10 @@ impl State {
                 return Task::none();
             }
             Message::CallbackReceived(uri) => {
-                if let Status::Ready(boot) = &self.status {
-                    if let Err(error) = boot.extensions.deliver_callback(uri) {
-                        tracing::warn!(%error, "failed to deliver extension callback");
-                    }
+                if let Status::Ready(boot) = &self.status
+                    && let Err(error) = boot.extensions.deliver_callback(uri)
+                {
+                    tracing::warn!(%error, "failed to deliver extension callback");
                 }
 
                 return Task::none();

@@ -126,21 +126,20 @@ impl Requests {
                 if let Some(Request::Selection {
                     request, selected, ..
                 }) = &mut self.active
+                    && request.choices.get(index as usize).is_some()
                 {
-                    if request.choices.get(index as usize).is_some() {
-                        selected.clear();
-                        selected.insert(index);
-                    }
+                    selected.clear();
+                    selected.insert(index);
                 }
             }
             Action::ChoiceToggled(index) => {
                 if let Some(Request::Selection {
                     request, selected, ..
                 }) = &mut self.active
+                    && request.choices.get(index as usize).is_some()
+                    && !selected.remove(&index)
                 {
-                    if request.choices.get(index as usize).is_some() && !selected.remove(&index) {
-                        selected.insert(index);
-                    }
+                    selected.insert(index);
                 }
             }
             Action::Submit => return self.answer(true),

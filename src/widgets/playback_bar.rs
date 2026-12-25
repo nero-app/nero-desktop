@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use iced::animation::Easing;
 use iced::widget::{button, column, container, float, image, progress_bar, row, text, transition};
-use iced::{padding, Alignment, Animation, Border, ContentFit, Element, Fill, Vector};
+use iced::{Alignment, Animation, Border, ContentFit, Element, Fill, Vector, padding};
 use nero_media_proxy::stats::MediaStats;
 use rust_i18n::t;
 
@@ -101,8 +101,8 @@ pub fn playback_bar<'a>(visible: bool, playback: &'a PlaybackStats) -> Element<'
         move |animation, now| -> Element<'_, Message> {
             let visibility = animation.interpolate(0.0, 1.0, now);
 
-            let pct_label = progress
-                .map(|p| format!("{}%", (p.clamp(0.0, 1.0) * 100.0).round() as u32));
+            let pct_label =
+                progress.map(|p| format!("{}%", (p.clamp(0.0, 1.0) * 100.0).round() as u32));
             let center: Element<'_, Message> = if is_error {
                 container(text(stats_label.clone()).size(12).color(PALETTE.text))
                     .width(Fill)
@@ -130,11 +130,7 @@ pub fn playback_bar<'a>(visible: bool, playback: &'a PlaybackStats) -> Element<'
 
                 column![
                     file_name.map(|name| {
-                        text(name)
-                            .size(12)
-                            .color(PALETTE.text)
-                            .truncate()
-                            .center()
+                        text(name).size(12).color(PALETTE.text).truncate().center()
                     }),
                     progress_row,
                 ]
@@ -185,18 +181,14 @@ pub fn playback_bar<'a>(visible: bool, playback: &'a PlaybackStats) -> Element<'
             .spacing(10)
             .align_y(Alignment::Center);
 
-            let body = container(
-                row![center, right]
-                    .spacing(28)
-                    .align_y(Alignment::Center),
-            )
-            .width(Fill)
-            .padding(padding::vertical(8).horizontal(24))
-            .style(|_| container::Style {
-                background: Some(PALETTE.raised.into()),
-                border: Border::default(),
-                ..container::Style::default()
-            });
+            let body = container(row![center, right].spacing(28).align_y(Alignment::Center))
+                .width(Fill)
+                .padding(padding::vertical(8).horizontal(24))
+                .style(|_| container::Style {
+                    background: Some(PALETTE.raised.into()),
+                    border: Border::default(),
+                    ..container::Style::default()
+                });
 
             float(body)
                 .translate(move |bounds, _viewport| {

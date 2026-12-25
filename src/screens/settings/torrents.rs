@@ -51,7 +51,11 @@ impl Torrents {
         }
     }
 
-    pub fn update(&mut self, message: Message, current: &TorrentSessionPreferences) -> Action<Message> {
+    pub fn update(
+        &mut self,
+        message: Message,
+        current: &TorrentSessionPreferences,
+    ) -> Action<Message> {
         match message {
             Message::Toggle(enabled) => Action::emit(super::Output::Preference(
                 PreferenceAction::Torrent(TorrentPreferenceAction::Enabled(enabled)),
@@ -120,9 +124,7 @@ impl Torrents {
                 self.emit_session(current, |s| s.enable_trackers = enabled)
             }
             Message::ToggleLsd(enabled) => self.emit_session(current, |s| s.enable_lsd = enabled),
-            Message::ToggleUpnp(enabled) => {
-                self.emit_session(current, |s| s.enable_upnp = enabled)
-            }
+            Message::ToggleUpnp(enabled) => self.emit_session(current, |s| s.enable_upnp = enabled),
             Message::ApplyAdvanced => self.emit_session(current, |_| {}),
         }
     }
@@ -189,9 +191,11 @@ impl Torrents {
         let session = &preferences.session;
         let dirty = self.build_session(session) != *session;
         let apply = dirty.then(|| {
-            row![button(text(t!("settings.app.torrent.apply")).label())
-                .on_press(Message::ApplyAdvanced)
-                .style(styles::outline_button)]
+            row![
+                button(text(t!("settings.app.torrent.apply")).label())
+                    .on_press(Message::ApplyAdvanced)
+                    .style(styles::outline_button)
+            ]
             .width(Fill)
         });
 

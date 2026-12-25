@@ -85,10 +85,10 @@ impl Playback {
     }
 
     pub async fn stop(&self) {
-        if let Ok(mut current) = self.player.current.lock() {
-            if let Some(cancel) = current.take() {
-                let _ = cancel.send(());
-            }
+        if let Ok(mut current) = self.player.current.lock()
+            && let Some(cancel) = current.take()
+        {
+            let _ = cancel.send(());
         }
         self.media_proxy.unregister_playback().await;
     }

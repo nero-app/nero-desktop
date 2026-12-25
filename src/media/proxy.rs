@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use nero_media_proxy::TorrentConfig;
 use nero_media_proxy::resources::{MediaReference, Resource};
 use nero_media_proxy::stats::MediaStats;
-use nero_media_proxy::TorrentConfig;
 use reqwest::Client;
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -171,10 +171,9 @@ impl MediaProxy {
             && active_playback
                 .as_ref()
                 .is_some_and(|active| active.is_torrent)
+            && let Some(active) = active_playback.take()
         {
-            if let Some(active) = active_playback.take() {
-                self.inner.unregister(&active.resource_id).await;
-            }
+            self.inner.unregister(&active.resource_id).await;
         }
 
         Ok(())

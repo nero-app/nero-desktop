@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use iced::widget::grid::Sizing;
 use iced::widget::image;
 use iced::widget::{button, column, container, hover, row, stack, text};
-use iced::{alignment, border, Center, Color, Element, Fill};
+use iced::{Center, Color, Element, Fill, alignment, border};
 use nero_extensions::types::{Episode, Series, Video};
 use rust_i18n::t;
 

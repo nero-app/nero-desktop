@@ -1,4 +1,4 @@
-use iced::widget::{button, column, container, row, rule, space, text, Button, Row};
+use iced::widget::{Button, Row, button, column, container, row, rule, space, text};
 use iced::{Element, Fill, Theme};
 
 use crate::components::typography::TextExt;

@@ -4,7 +4,7 @@ use nero_extensions::portal::{
     CallbackTransport, Cancel, Delivery, ListenError, ProgressHandle, SelectionRequest, Severity,
     TextRequest,
 };
-use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use url::Url;
 
 use crate::error::{Error, Result};

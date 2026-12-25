@@ -1,8 +1,8 @@
 use iced::task::Handle;
 use iced::widget::{button, checkbox, column, container, grid, scrollable, sensor, space, text};
 use iced::{Element, Fill, Task};
-use nero_extensions::types::{FilterCategory, SearchFilter, SeriesPage};
 use nero_extensions::Extractor;
+use nero_extensions::types::{FilterCategory, SearchFilter, SeriesPage};
 use rust_i18n::t;
 use std::collections::HashSet;
 
@@ -13,10 +13,10 @@ use crate::error::{Error, Result};
 use crate::extensions::{ExtensionId, LoadedExtension, Registry};
 use crate::fetch::Fetch;
 use crate::images::{self, Images};
-use crate::pagination::{Paginated, LOAD_MORE_MARGIN};
+use crate::pagination::{LOAD_MORE_MARGIN, Paginated};
 use crate::screens::{Action, Route};
 use crate::theme::PALETTE;
-use crate::widgets::card::{series_card, SERIES_CARD_RATIO, SERIES_GRID_SPACING};
+use crate::widgets::card::{SERIES_CARD_RATIO, SERIES_GRID_SPACING, series_card};
 use crate::widgets::extension;
 
 struct ExtensionSearch {
@@ -214,20 +214,18 @@ impl Search {
                 Action::None
             }
             Message::ToggleCategory(id, category) => {
-                if let Some(extension) = self.extension_mut(&id) {
-                    if !extension.collapsed.remove(&category) {
-                        extension.collapsed.insert(category);
-                    }
+                if let Some(extension) = self.extension_mut(&id)
+                    && !extension.collapsed.remove(&category)
+                {
+                    extension.collapsed.insert(category);
                 }
 
                 Action::None
             }
-            Message::Open(extension, series) => {
-                Action::Navigate(Route::Series {
-                    extension: Box::new(extension),
-                    series,
-                })
-            }
+            Message::Open(extension, series) => Action::Navigate(Route::Series {
+                extension: Box::new(extension),
+                series,
+            }),
         }
     }
 

@@ -37,7 +37,9 @@ impl App {
     pub fn new(player_args: &str, image_cache_limit: Option<CacheLimit>) -> Self {
         Self {
             player_args: player_args.to_owned(),
-            image_cache_mb: image_cache_limit.map_or(0, CacheLimit::megabytes).to_string(),
+            image_cache_mb: image_cache_limit
+                .map_or(0, CacheLimit::megabytes)
+                .to_string(),
         }
     }
 

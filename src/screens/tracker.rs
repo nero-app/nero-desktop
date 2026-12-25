@@ -1,8 +1,8 @@
 use iced::task::Handle;
-use iced::widget::{button, column, container, grid, radio, scrollable, sensor, space, text, Id};
+use iced::widget::{Id, button, column, container, grid, radio, scrollable, sensor, space, text};
 use iced::{Element, Fill, Task};
-use nero_extensions::types::{EntriesPage, WatchStatus};
 use nero_extensions::Tracker as TrackerApi;
+use nero_extensions::types::{EntriesPage, WatchStatus};
 use rust_i18n::t;
 
 use crate::components::layout::{scroll_padding, sidebar_layout, vertical_scroll};
@@ -11,10 +11,10 @@ use crate::components::typography::{self, TextExt};
 use crate::error::{Error, Result};
 use crate::extensions::{ExtensionId, LoadedExtension, Registry};
 use crate::images::{self, Images};
-use crate::pagination::{Paginated, LOAD_MORE_MARGIN};
+use crate::pagination::{LOAD_MORE_MARGIN, Paginated};
 use crate::screens::{Action, Route};
 use crate::theme::PALETTE;
-use crate::widgets::card::{series_card, SERIES_CARD_RATIO, SERIES_GRID_SPACING};
+use crate::widgets::card::{SERIES_CARD_RATIO, SERIES_GRID_SPACING, series_card};
 use crate::widgets::extension;
 
 pub(super) const WATCH_STATUSES: [WatchStatus; 5] = [

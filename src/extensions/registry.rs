@@ -13,7 +13,7 @@ use crate::interactions;
 use crate::preferences::ExtensionRuntimePreferences;
 
 use super::keyvalue::FileStoreBackend;
-use super::{cache_key, portal, CacheLimit, ExtensionId, ExtensionMetadata, Options};
+use super::{CacheLimit, ExtensionId, ExtensionMetadata, Options, cache_key, portal};
 
 #[derive(Debug, Clone)]
 pub enum ExtensionSource {

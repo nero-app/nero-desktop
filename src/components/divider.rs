@@ -1,4 +1,4 @@
-use iced::widget::{rule, Rule};
+use iced::widget::{Rule, rule};
 
 use crate::theme::PALETTE;
 

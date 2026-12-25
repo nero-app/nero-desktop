@@ -1,5 +1,5 @@
 use iced::widget::{button, container, pick_list, scrollable, text_input, toggler};
-use iced::{border, Background, Border, Color, Theme};
+use iced::{Background, Border, Color, Theme, border};
 
 use crate::theme::PALETTE;
 

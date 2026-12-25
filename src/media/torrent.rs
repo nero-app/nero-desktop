@@ -416,10 +416,7 @@ impl TorrentFileSelector for TorrentResolverHandle {
 
         let result = resolver.select(files, self.settings().selection).await;
         if let Err(error) = &result {
-            *self
-                .last_error
-                .write()
-                .unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
+            *self.last_error.write().unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
         }
         result
     }

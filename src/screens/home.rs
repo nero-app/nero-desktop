@@ -5,9 +5,9 @@ use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
     button, column, container, image, responsive, row, scrollable, space, stack, svg, text,
 };
-use iced::{border, Center, Color, ContentFit, Element, Fill, Length, Subscription, Task};
-use nero_extensions::types::{MediaResource, Section, Series, SeriesPage, Spotlight};
+use iced::{Center, Color, ContentFit, Element, Fill, Length, Subscription, Task, border};
 use nero_extensions::Discover;
+use nero_extensions::types::{MediaResource, Section, Series, SeriesPage, Spotlight};
 use rust_i18n::t;
 
 use crate::components::image::cover;
@@ -21,7 +21,7 @@ use crate::icons;
 use crate::images::{self, Images};
 use crate::screens::{Action, Route};
 use crate::theme::PALETTE;
-use crate::widgets::card::{series_card, SERIES_GRID_SPACING};
+use crate::widgets::card::{SERIES_GRID_SPACING, series_card};
 
 const SHOCKED_CAT: &[u8] = include_bytes!("../../assets/shocked_cat.svg");
 const CAT_SIZE: f32 = 326.0;

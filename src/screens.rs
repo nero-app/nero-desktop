@@ -7,8 +7,8 @@ pub mod tracker;
 
 use std::convert::Infallible;
 
-use iced::widget::text;
 use iced::Task;
+use iced::widget::text;
 use rust_i18n::t;
 
 use crate::extensions::LoadedExtension;

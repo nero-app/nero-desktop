@@ -1,8 +1,8 @@
 // Generated automatically by iced_lucide at build time.
 // Do not edit manually.
 // 97c25c5afa9e095cacfa59d75006cf36139ae9b16cd52ab3374baf2327169f0f
-use iced::widget::{text, Text};
 use iced::Font;
+use iced::widget::{Text, text};
 
 pub const FONT: &[u8] = include_bytes!("../fonts/lucide.ttf");
 

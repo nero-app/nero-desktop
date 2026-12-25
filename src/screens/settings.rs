@@ -5,7 +5,7 @@ mod torrents;
 use std::sync::Arc;
 
 use iced::widget::{button, column, scrollable, text};
-use iced::{padding, Element, Fill};
+use iced::{Element, Fill, padding};
 
 use crate::components::layout::{scroll_padding, sidebar_layout, vertical_scroll};
 use crate::components::styles;
@@ -133,7 +133,9 @@ impl Settings {
                     preferences.image_cache_limit(),
                 )
                 .map(Message::App),
-            Section::Torrents(section) => section.view(preferences.torrent()).map(Message::Torrents),
+            Section::Torrents(section) => {
+                section.view(preferences.torrent()).map(Message::Torrents)
+            }
             Section::Extensions(section) => section
                 .view(preferences.extension_runtime())
                 .map(Message::Extensions),

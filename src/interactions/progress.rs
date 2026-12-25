@@ -88,14 +88,13 @@ impl Progresses {
     pub fn update(&mut self, message: Message) {
         match message {
             Message::Cancel(id) => {
-                if let Some(progress) = self.entries.iter_mut().find(|progress| progress.id == id) {
-                    if progress.phase != Phase::Exiting
-                        && progress.cancellable
-                        && !progress.cancelling
-                    {
-                        progress.cancelling = true;
-                        progress.cancel.cancel();
-                    }
+                if let Some(progress) = self.entries.iter_mut().find(|progress| progress.id == id)
+                    && progress.phase != Phase::Exiting
+                    && progress.cancellable
+                    && !progress.cancelling
+                {
+                    progress.cancelling = true;
+                    progress.cancel.cancel();
                 }
             }
             Message::AnimationFinished(id) => {

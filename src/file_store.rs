@@ -123,15 +123,15 @@ impl FileStore {
         let mut sz = self.size_bytes.lock().unwrap();
         let max_bytes = *self.max_bytes.lock().unwrap();
         let mut base = sz.saturating_sub(old_bytes);
-        if let Some(max) = max_bytes {
+        if let Some(max) = max_bytes
+            && base + new_bytes > max
+        {
+            if !self.evict_on_full || new_bytes > max {
+                return Err(Error::StorageLimitExceeded);
+            }
+            self.evict_to_fit(&mut base, new_bytes, max, &path);
             if base + new_bytes > max {
-                if !self.evict_on_full || new_bytes > max {
-                    return Err(Error::StorageLimitExceeded);
-                }
-                self.evict_to_fit(&mut base, new_bytes, max, &path);
-                if base + new_bytes > max {
-                    return Err(Error::StorageLimitExceeded);
-                }
+                return Err(Error::StorageLimitExceeded);
             }
         }
         let projected = base + new_bytes;
@@ -331,8 +331,8 @@ fn read_unexpired_key(path: &Path, now_ms: u64) -> Result<Option<String>, Error>
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{Error, FileStore};
 

@@ -1,5 +1,5 @@
-use iced::widget::{button, column, container, mouse_area, opaque, row, text, Container};
-use iced::{border, Center, Element, Fill, Length};
+use iced::widget::{Container, button, column, container, mouse_area, opaque, row, text};
+use iced::{Center, Element, Fill, Length, border};
 
 use crate::components::divider;
 use crate::components::styles;

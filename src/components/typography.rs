@@ -1,5 +1,5 @@
 use iced::font::Weight;
-use iced::widget::{text, Text};
+use iced::widget::{Text, text};
 use iced::{Fill, Font};
 
 use crate::theme::{self, PALETTE};

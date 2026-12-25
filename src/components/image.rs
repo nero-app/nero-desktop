@@ -1,5 +1,5 @@
 use iced::widget::{container, image, image::Handle};
-use iced::{border, ContentFit, Element, Fill};
+use iced::{ContentFit, Element, Fill, border};
 
 use crate::icons;
 use crate::theme::PALETTE;

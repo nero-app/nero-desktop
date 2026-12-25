@@ -1,9 +1,9 @@
-use iced::advanced::{layout, mouse, overlay, renderer, widget, Layout, Shell, Widget};
+use iced::advanced::{Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::task::Handle;
-use iced::widget::{button, container, pick_list, text, tooltip, Id, Text};
+use iced::widget::{Id, Text, button, container, pick_list, text, tooltip};
 use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Task, Theme, Vector};
-use nero_extensions::types::{Entry, WatchStatus};
 use nero_extensions::Tracker;
+use nero_extensions::types::{Entry, WatchStatus};
 use rust_i18n::t;
 
 use crate::components::styles;
@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 use crate::extensions::LoadedExtension;
 use crate::fetch::Fetch;
 use crate::icons;
-use crate::screens::tracker::{watch_status_label, WATCH_STATUSES};
+use crate::screens::tracker::{WATCH_STATUSES, watch_status_label};
 use crate::theme::PALETTE;
 
 pub struct Tracking {

@@ -89,11 +89,11 @@ impl Preferences {
             return;
         };
 
-        if let Some(parent) = path.parent() {
-            if let Err(error) = fs::create_dir_all(parent) {
-                tracing::warn!(%error, path = %parent.display(), "failed to create preferences directory");
-                return;
-            }
+        if let Some(parent) = path.parent()
+            && let Err(error) = fs::create_dir_all(parent)
+        {
+            tracing::warn!(%error, path = %parent.display(), "failed to create preferences directory");
+            return;
         }
 
         let stored = StoredPreferences::from(self);
