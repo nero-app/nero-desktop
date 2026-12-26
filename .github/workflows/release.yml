@@ -32,6 +32,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify release tag matches Cargo.toml version
+        if: github.event_name == 'release'
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
+          expected="v${version}"
+          if [[ "${{ github.event.release.tag_name }}" != "$expected" ]]; then
+            echo "Release tag (${{ github.event.release.tag_name }}) does not match Cargo.toml version ($expected)" >&2
+            exit 1
+          fi
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
