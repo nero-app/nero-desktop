@@ -23,7 +23,7 @@ jobs:
             formats: dmg
           - name: linux-x86_64
             os: ubuntu-24.04
-            formats: deb,appimage
+            formats: deb
           - name: windows-x86_64
             os: windows-latest
             formats: nsis
