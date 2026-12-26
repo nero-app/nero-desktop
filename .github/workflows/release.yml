@@ -1,0 +1,76 @@
+name: Release Nero
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-nero-desktop
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-aarch64
+            os: macos-14
+            formats: dmg
+          - name: linux-x86_64
+            os: ubuntu-24.04
+            formats: deb,appimage
+          - name: windows-x86_64
+            os: windows-latest
+            formats: nsis
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config cmake libxkbcommon-dev libwayland-dev libgtk-3-dev libfuse2 file
+
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@422f3094be6a0843857aa008b499caaf6bce0da8 # v1.24.0
+
+      - name: Install cargo-packager
+        run: cargo binstall -y cargo-packager
+
+      - name: Package application
+        run: cargo packager --release --formats ${{ matrix.formats }} --out-dir dist
+
+      - name: Upload preview artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nero-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Upload release assets
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*.dmg dist/*.deb dist/*.AppImage dist/*.exe)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "No packaged files found in dist/" >&2
+            ls -la dist/
+            exit 1
+          fi
+          gh release upload "${{ github.event.release.tag_name }}" "${files[@]}" --clobber
