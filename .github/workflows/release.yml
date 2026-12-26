@@ -19,7 +19,7 @@ jobs:
       matrix:
         include:
           - name: macos-aarch64
-            os: macos-14
+            os: macos-15
             formats: dmg
           - name: linux-x86_64
             os: ubuntu-24.04
