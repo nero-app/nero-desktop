@@ -28,12 +28,12 @@ iced = { git = "https://github.com/iced-rs/iced.git", rev = "3de4514", features 
 ] }
 rust-i18n = "4.2.1"
 
-nero-extensions = { git = "https://github.com/nero-app/libnero.git", rev = "59621ab" }
-nero-media-proxy = { git = "https://github.com/nero-app/libnero.git", rev = "59621ab", features = [
+nero-extensions = { git = "https://github.com/nero-app/libnero.git", rev = "8c3d6d1" }
+nero-media-proxy = { git = "https://github.com/nero-app/libnero.git", rev = "8c3d6d1", features = [
     "torrent-librqbit",
 ] }
 anifile = { git = "https://github.com/dacchidocchi/anifile.git", rev = "4b84682" }
-librqbit = "9.1.0"
+librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
 anyhow = "1.0.104"
 
 async-trait = "0.1.92"
@@ -75,4 +75,13 @@ opt-level = 1
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.release.package.image]
 opt-level = 3
