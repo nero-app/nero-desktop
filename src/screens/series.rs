@@ -304,6 +304,12 @@ impl Series {
         let title = text(&series.titles.canonical).title().truncate();
         let extension = self.extension.id.as_ref();
 
+        let score = self
+            .tracking
+            .as_ref()
+            .and_then(tracking::Tracking::score_view)
+            .map(|element| element.map(Message::Tracking));
+
         let subtitle = container(
             row![
                 text(series.r#type.as_deref().unwrap_or_default()).label(),
@@ -312,6 +318,8 @@ impl Series {
                     .on_press(Message::ExtensionClicked)
                     .padding(0)
                     .style(styles::link_button),
+                score.is_some().then(|| text("·").label()),
+                score,
             ]
             .spacing(6)
             .align_y(Center),

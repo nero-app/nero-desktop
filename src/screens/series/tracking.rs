@@ -1,7 +1,9 @@
 use iced::advanced::{Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::task::Handle;
-use iced::widget::{Id, Text, button, container, pick_list, text, tooltip};
-use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Task, Theme, Vector};
+use iced::widget::{
+    Id, Text, button, container, mouse_area, pick_list, row, space, stack, text, tooltip,
+};
+use iced::{Center, Color, Element, Event, Length, Rectangle, Renderer, Size, Task, Theme, Vector};
 use nero_extensions::Tracker;
 use nero_extensions::types::{Entry, WatchStatus};
 use rust_i18n::t;
@@ -22,6 +24,7 @@ pub struct Tracking {
     load_id: Id,
     loading: Option<Handle>,
     updating: Option<Id>,
+    hovered_score: Option<u8>,
     error: Option<Error>,
 }
 
@@ -31,6 +34,8 @@ pub enum Message {
     Loaded(Id, Result<Option<Entry>>),
     StatusSelected(WatchStatus),
     ProgressChanged(u32),
+    ScoreHovered(Option<u8>),
+    ScoreChanged(Option<u8>),
     Updated(Id, Result<Option<Entry>>),
 }
 
@@ -49,6 +54,7 @@ impl Tracking {
             load_id: Id::unique(),
             loading: None,
             updating: None,
+            hovered_score: None,
             error: None,
         };
         let task = tracking.load();
@@ -177,6 +183,38 @@ impl Tracking {
                     move |result| Message::Updated(id.clone(), result),
                 );
             }
+            Message::ScoreHovered(score) => {
+                self.hovered_score = score;
+            }
+            Message::ScoreChanged(score) => {
+                let Some(Some(entry)) = self.entry.loaded() else {
+                    return Task::none();
+                };
+                if self.updating.is_some() || entry.details.score == score {
+                    return Task::none();
+                }
+
+                let status = entry.status;
+                let mut details = entry.details.clone();
+                details.score = score;
+                let id = Id::unique();
+                let extension = self.extension.extension.clone();
+                let series_id = self.series_id.clone();
+                self.updating = Some(id.clone());
+                self.hovered_score = None;
+                self.error = None;
+
+                return Task::perform(
+                    async move {
+                        extension
+                            .save_entry(&series_id, status, details)
+                            .await
+                            .map(Some)
+                            .map_err(|error| Error::extension("save tracked series", error))
+                    },
+                    move |result| Message::Updated(id.clone(), result),
+                );
+            }
             Message::Updated(id, result) => {
                 if self.updating.as_ref() == Some(&id) {
                     self.updating = None;
@@ -220,6 +258,75 @@ impl Tracking {
             }
             None => control,
         }
+    }
+
+    pub fn score_view(&self) -> Option<Element<'_, Message>> {
+        let entry = self.entry.loaded()?.as_ref()?;
+        let saved_score = entry.details.score;
+        let display_score = self.hovered_score.or(saved_score);
+        let editable = self.updating.is_none();
+
+        let star_color = Color::from_rgb8(245, 158, 11);
+        let mut stars = row![].spacing(2).align_y(Center);
+
+        for i in 0..5u8 {
+            let half_value = i * 20 + 10;
+            let full_value = (i + 1) * 20;
+            let score = display_score.unwrap_or(0);
+
+            let icon: Element<'_, Message> = if score >= full_value {
+                icons::star().size(18).color(star_color).into()
+            } else if score >= half_value {
+                stack![
+                    icons::star().size(18).color(PALETTE.border),
+                    icons::star_half().size(18).color(star_color),
+                ]
+                .into()
+            } else {
+                icons::star().size(18).color(PALETTE.border).into()
+            };
+
+            let star: Element<'_, Message> = if editable {
+                let half_target = if saved_score == Some(half_value) {
+                    None
+                } else {
+                    Some(half_value)
+                };
+                let full_target = if saved_score == Some(full_value) {
+                    None
+                } else {
+                    Some(full_value)
+                };
+
+                let left = mouse_area(space().width(9).height(18))
+                    .on_enter(Message::ScoreHovered(Some(half_value)))
+                    .on_press(Message::ScoreChanged(half_target))
+                    .interaction(mouse::Interaction::Pointer);
+                let right = mouse_area(space().width(9).height(18))
+                    .on_enter(Message::ScoreHovered(Some(full_value)))
+                    .on_press(Message::ScoreChanged(full_target))
+                    .interaction(mouse::Interaction::Pointer);
+
+                stack![icon, row![left, right]].into()
+            } else {
+                icon
+            };
+
+            stars = stars.push(star);
+        }
+
+        let stars_area = mouse_area(stars).on_exit(Message::ScoreHovered(None));
+
+        let label = display_score.map(|score| {
+            let formatted = if score.is_multiple_of(10) {
+                format!("{:.1}", f32::from(score) / 20.0)
+            } else {
+                format!("{score}/100")
+            };
+            text(formatted).label().color(PALETTE.text_muted)
+        });
+
+        Some(row![stars_area, label].spacing(8).align_y(Center).into())
     }
 }
 

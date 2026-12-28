@@ -1,6 +1,6 @@
 // Generated automatically by iced_lucide at build time.
 // Do not edit manually.
-// 97c25c5afa9e095cacfa59d75006cf36139ae9b16cd52ab3374baf2327169f0f
+// c46733a8d74b95f8076e160a4ead7e45ff7330b2b7ffbe8ee0415bb2eb23be6b
 use iced::Font;
 use iced::widget::{Text, text};
 
@@ -17,6 +17,8 @@ pub const ALL_ICONS: &[(&str, &str)] = &[
     ("play", "\u{E13C}"),
     ("search", "\u{E151}"),
     ("share", "\u{E156}"),
+    ("star", "\u{E176}"),
+    ("star_half", "\u{E20B}"),
     ("thumbs_up", "\u{E18A}"),
     ("triangle_down", "\u{E06D}"),
     ("x", "\u{E1B2}"),
@@ -76,6 +78,22 @@ where
     Renderer: iced::advanced::text::Renderer<Font = Font>,
 {
     icon("\u{E156}")
+}
+
+pub fn star<'a, Theme, Renderer>() -> Text<'a, Theme, Renderer>
+where
+    Theme: iced::widget::text::Catalog + 'a,
+    Renderer: iced::advanced::text::Renderer<Font = Font>,
+{
+    icon("\u{E176}")
+}
+
+pub fn star_half<'a, Theme, Renderer>() -> Text<'a, Theme, Renderer>
+where
+    Theme: iced::widget::text::Catalog + 'a,
+    Renderer: iced::advanced::text::Renderer<Font = Font>,
+{
+    icon("\u{E20B}")
 }
 
 pub fn thumbs_up<'a, Theme, Renderer>() -> Text<'a, Theme, Renderer>
