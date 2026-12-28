@@ -131,6 +131,7 @@ impl Settings {
                     preferences.player_path(),
                     preferences.player_args(),
                     preferences.image_cache_limit(),
+                    preferences.blur_unwatched_thumbnails(),
                 )
                 .map(Message::App),
             Section::Torrents(section) => {

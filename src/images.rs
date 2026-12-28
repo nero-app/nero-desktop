@@ -113,7 +113,10 @@ struct Entry {
 
 enum EntryState {
     Loading,
-    Loaded(image::Handle),
+    Loaded {
+        handle: image::Handle,
+        blurred: Option<image::Handle>,
+    },
     Failed,
 }
 
@@ -203,9 +206,25 @@ impl Images {
 
         match entries.get(&hash) {
             Some(Entry {
-                state: EntryState::Loaded(handle),
+                state: EntryState::Loaded { handle, .. },
                 ..
             }) => Some(handle.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn blurred_handle(&self, resource: &MediaResource) -> Option<image::Handle> {
+        let hash = hash(resource)?;
+        let mut entries = self.entries.lock().expect("image cache lock poisoned");
+
+        match entries.get_mut(&hash) {
+            Some(Entry {
+                state: EntryState::Loaded { handle, blurred },
+                ..
+            }) => {
+                let blurred = blurred.get_or_insert_with(|| blur_handle(handle));
+                Some(blurred.clone())
+            }
             _ => None,
         }
     }
@@ -248,7 +267,10 @@ impl Images {
                     return;
                 }
                 let state = match load_image(&client, &cache, resource, hash).await {
-                    Ok(handle) => EntryState::Loaded(handle),
+                    Ok(handle) => EntryState::Loaded {
+                        handle,
+                        blurred: None,
+                    },
                     Err(error) => {
                         tracing::warn!(%hash, %error, "failed to load image");
                         EntryState::Failed
@@ -276,6 +298,36 @@ fn decode_to_handle(bytes: Vec<u8>) -> image::Handle {
         }
         Err(_) => image::Handle::from_bytes(bytes),
     }
+}
+
+fn blur_handle(handle: &image::Handle) -> image::Handle {
+    let image::Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = handle
+    else {
+        return handle.clone();
+    };
+
+    let Some(img) =
+        ::image::ImageBuffer::<::image::Rgba<u8>, _>::from_raw(*width, *height, pixels.as_ref())
+    else {
+        return handle.clone();
+    };
+
+    let (bw, bh) = if *width >= *height {
+        let bh = (u64::from(*height) * 64 / u64::from(*width).max(1)).max(1) as u32;
+        (64, bh)
+    } else {
+        let bw = (u64::from(*width) * 64 / u64::from(*height).max(1)).max(1) as u32;
+        (bw, 64)
+    };
+
+    let small = ::image::imageops::resize(&img, bw, bh, ::image::imageops::FilterType::Triangle);
+    let blurred = ::image::imageops::fast_blur(&small, 3.0);
+    image::Handle::from_rgba(bw, bh, blurred.into_raw())
 }
 
 async fn load_image(

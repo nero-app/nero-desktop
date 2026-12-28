@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use iced::widget::{button, column, container, pick_list, row, text, text_input};
+use iced::widget::{button, column, container, pick_list, row, text, text_input, toggler};
 use iced::{Center, Element, Fill, Task};
 use rust_i18n::t;
 
@@ -30,6 +30,7 @@ pub enum Message {
     ImageCacheLimitChanged(String),
     ApplyImageCacheLimit,
     ClearImageCache,
+    ToggleBlurUnwatchedThumbnails(bool),
     OpenConsole,
 }
 
@@ -80,6 +81,9 @@ impl App {
                 ))
             }
             Message::ClearImageCache => Action::emit(super::Output::ClearImageCache),
+            Message::ToggleBlurUnwatchedThumbnails(enabled) => Action::emit(
+                super::Output::Preference(PreferenceAction::BlurUnwatchedThumbnails(enabled)),
+            ),
             Message::OpenConsole => Action::emit(super::Output::OpenLogs),
         }
     }
@@ -90,9 +94,12 @@ impl App {
         player_path: Option<&'a Path>,
         saved_player_args: &'a str,
         image_cache_limit: Option<CacheLimit>,
+        blur_unwatched_thumbnails: bool,
     ) -> Element<'a, Message> {
         column![
             language_setting(language),
+            divider(),
+            spoilers(blur_unwatched_thumbnails),
             divider(),
             player(player_path, &self.player_args, saved_player_args),
             divider(),
@@ -103,6 +110,26 @@ impl App {
         .spacing(16)
         .into()
     }
+}
+
+fn spoilers<'a>(blur_unwatched_thumbnails: bool) -> Element<'a, Message> {
+    row![
+        column![
+            text(t!("settings.app.spoilers.title")).section(),
+            text(t!("settings.app.spoilers.description"))
+                .label()
+                .color(PALETTE.text_muted),
+        ]
+        .spacing(4)
+        .width(Fill),
+        toggler(blur_unwatched_thumbnails)
+            .on_toggle(Message::ToggleBlurUnwatchedThumbnails)
+            .size(24.0)
+            .style(styles::toggle),
+    ]
+    .align_y(Center)
+    .spacing(16)
+    .into()
 }
 
 fn image_cache<'a>(draft_mb: &'a str, limit: Option<CacheLimit>) -> Element<'a, Message> {

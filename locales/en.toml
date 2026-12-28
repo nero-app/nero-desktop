@@ -151,6 +151,10 @@ title = "Cache"
 description = "Maximum disk space for cached data"
 clear = "Clear Cache"
 
+[settings.app.spoilers]
+title = "Blur Unwatched Thumbnails"
+description = "Blur episode thumbnails for episodes you haven't watched yet"
+
 [logs]
 title = "Nero Logs"
 filter_placeholder = "Filter by target or message..."

@@ -612,7 +612,10 @@ impl State {
                 Screen::Search(screen) => screen.view().map(Message::Search),
                 Screen::Tracker(screen) => screen.view().map(Message::Tracker),
                 Screen::Series(screen) => screen
-                    .view(self.preferences.player_path().is_some())
+                    .view(
+                        self.preferences.player_path().is_some(),
+                        self.preferences.blur_unwatched_thumbnails(),
+                    )
                     .map(Message::Series),
                 Screen::Settings(screen) => screen.view(&self.preferences).map(Message::Settings),
             },

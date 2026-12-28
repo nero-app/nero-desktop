@@ -29,6 +29,7 @@ pub enum PreferenceAction {
     Torrent(TorrentPreferenceAction),
     ExtensionRuntime(ExtensionRuntimePreferences),
     ImageCacheLimit(Option<CacheLimit>),
+    BlurUnwatchedThumbnails(bool),
 }
 
 #[derive(Debug, Clone)]
@@ -39,6 +40,7 @@ pub struct Preferences {
     torrent: TorrentPreferences,
     extension_runtime: ExtensionRuntimePreferences,
     image_cache_limit: Option<CacheLimit>,
+    blur_unwatched_thumbnails: bool,
     extensions: Vec<ExtensionPreference>,
 }
 
@@ -51,6 +53,7 @@ impl Default for Preferences {
             torrent: TorrentPreferences::default(),
             extension_runtime: ExtensionRuntimePreferences::default(),
             image_cache_limit: Some(CacheLimit::from_megabytes(DEFAULT_IMAGE_CACHE_MB)),
+            blur_unwatched_thumbnails: false,
             extensions: Vec::new(),
         }
     }
@@ -140,6 +143,10 @@ impl Preferences {
         self.image_cache_limit
     }
 
+    pub fn blur_unwatched_thumbnails(&self) -> bool {
+        self.blur_unwatched_thumbnails
+    }
+
     pub fn extensions(&self) -> &[ExtensionPreference] {
         &self.extensions
     }
@@ -174,6 +181,10 @@ impl Preferences {
                 self.image_cache_limit = limit;
                 None
             }
+            PreferenceAction::BlurUnwatchedThumbnails(enabled) => {
+                self.blur_unwatched_thumbnails = enabled;
+                None
+            }
         }
     }
 }
@@ -200,6 +211,8 @@ struct StoredPreferences {
     player_args: String,
     #[serde(default = "default_image_cache_mb")]
     image_cache_mb: u64,
+    #[serde(default)]
+    blur_unwatched_thumbnails: bool,
     #[serde(default, alias = "media_proxy")]
     torrent: StoredTorrentPreferences,
     #[serde(default)]
@@ -217,6 +230,7 @@ impl From<&Preferences> for StoredPreferences {
             image_cache_mb: preferences
                 .image_cache_limit
                 .map_or(0, CacheLimit::megabytes),
+            blur_unwatched_thumbnails: preferences.blur_unwatched_thumbnails,
             torrent: StoredTorrentPreferences::from(&preferences.torrent),
             extension_runtime: StoredExtensionRuntimePreferences::from(
                 &preferences.extension_runtime,
@@ -253,6 +267,7 @@ impl From<StoredPreferences> for Preferences {
             torrent: stored.torrent.into(),
             extension_runtime: stored.extension_runtime.into(),
             image_cache_limit,
+            blur_unwatched_thumbnails: stored.blur_unwatched_thumbnails,
             extensions,
         }
     }

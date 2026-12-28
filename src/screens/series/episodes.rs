@@ -183,7 +183,11 @@ impl Episodes {
         ))
     }
 
-    pub fn view(&self, progress: Option<super::tracking::Progress>) -> Element<'_, Message> {
+    pub fn view(
+        &self,
+        progress: Option<super::tracking::Progress>,
+        blur_unwatched_thumbnails: bool,
+    ) -> Element<'_, Message> {
         let episodes = match self.episodes.data() {
             Fetch::Loading => return text(t!("common.loading")).body().into(),
             Fetch::Failed(error) => return pagination_error(error),
@@ -193,6 +197,7 @@ impl Episodes {
         let cards = grid(episodes.items.iter().map(|episode| {
             let number = u32::from(episode.number);
             let watched = progress.map(|p| number <= p.watched);
+            let blur = blur_unwatched_thumbnails && watched != Some(true);
             let on_toggle_watched = progress.filter(|p| p.editable).map(|p| {
                 let next = if number <= p.watched {
                     number.saturating_sub(1)
@@ -203,10 +208,13 @@ impl Episodes {
             });
             let card = episode_card(
                 episode,
-                episode
-                    .thumbnail_resource
-                    .as_ref()
-                    .and_then(|resource| self.images.handle(resource)),
+                episode.thumbnail_resource.as_ref().and_then(|resource| {
+                    if blur {
+                        self.images.blurred_handle(resource)
+                    } else {
+                        self.images.handle(resource)
+                    }
+                }),
                 watched,
                 Message::Selected(episode.clone()),
                 on_toggle_watched,

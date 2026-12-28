@@ -231,14 +231,14 @@ impl Series {
         }
     }
 
-    pub fn view(&self, has_player: bool) -> Element<'_, Message> {
+    pub fn view(&self, has_player: bool, blur_unwatched_thumbnails: bool) -> Element<'_, Message> {
         let poster = self
             .series
             .loaded()
             .and_then(|series| series.poster_resource.as_ref())
             .and_then(|resource| self.images.handle(resource));
         let media = cover(poster, 8.0, 72.0);
-        media_layout(media, self.content(has_player)).into()
+        media_layout(media, self.content(has_player, blur_unwatched_thumbnails)).into()
     }
 
     pub fn overlay(&self) -> Option<Element<'_, Message>> {
@@ -252,12 +252,12 @@ impl Series {
         None
     }
 
-    fn content(&self, has_player: bool) -> Element<'_, Message> {
+    fn content(&self, has_player: bool, blur_unwatched_thumbnails: bool) -> Element<'_, Message> {
         let body = match self.episodes.selected_view(has_player) {
             Some(selected) => container(selected.map(Message::Episodes))
                 .padding(scroll_padding())
                 .into(),
-            None => self.series_body(),
+            None => self.series_body(blur_unwatched_thumbnails),
         };
 
         scrollable(body)
@@ -270,7 +270,7 @@ impl Series {
             .into()
     }
 
-    fn series_body(&self) -> Element<'_, Message> {
+    fn series_body(&self, blur_unwatched_thumbnails: bool) -> Element<'_, Message> {
         let series = match &self.series {
             Fetch::Loading => return text(t!("common.loading")).body().into(),
             Fetch::Failed(error) => return text(error.to_string()).body().into(),
@@ -283,7 +283,9 @@ impl Series {
                     .tracking
                     .as_ref()
                     .and_then(tracking::Tracking::progress);
-                self.episodes.view(progress).map(Message::Episodes)
+                self.episodes
+                    .view(progress, blur_unwatched_thumbnails)
+                    .map(Message::Episodes)
             }
             Tab::Related => self.related.view().map(Message::Related),
         };
